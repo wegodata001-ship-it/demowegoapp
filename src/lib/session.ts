@@ -13,6 +13,7 @@ export type SessionPayload = {
   sub: string;
   role: "ADMIN" | "EMPLOYEE";
   name: string;
+  email?: string;
   /** מפתחות הרשאה מוטמעים ב-JWT — מונע join בכל בקשת layout */
   perms?: string[];
 };
@@ -48,6 +49,7 @@ export async function signSessionToken(payload: SessionPayload): Promise<string>
       throw new Error("SESSION_SECRET must be set (min 16 characters) for admin sessions.");
     }
     const claims: Record<string, unknown> = { role: payload.role, name: payload.name };
+    if (payload.email) claims.email = payload.email;
     if (payload.perms !== undefined) claims.perms = payload.perms;
     return new SignJWT(claims)
       .setProtectedHeader({ alg: "HS256" })
@@ -67,12 +69,13 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
       const sub = payload.sub;
       const role = payload.role as SessionPayload["role"] | undefined;
       const name = typeof payload.name === "string" ? payload.name : "";
+      const email = typeof payload.email === "string" ? payload.email : undefined;
       const permsRaw = payload.perms;
       const perms = Array.isArray(permsRaw)
         ? permsRaw.filter((k): k is string => typeof k === "string")
         : undefined;
       if (!sub || (role !== "ADMIN" && role !== "EMPLOYEE")) return null;
-      return { sub, role, name, perms };
+      return { sub, role, name, email, perms };
     } catch (error) {
       perfError("auth.verifySessionToken.invalid", error);
       return null;

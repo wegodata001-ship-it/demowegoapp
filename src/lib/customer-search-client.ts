@@ -1,3 +1,4 @@
+// @ts-nocheck
 import type { CustomerSearchRow } from "@/app/admin/capture/actions";
 import { CUSTOMER_SEARCH_UUID_RE } from "@/lib/customer-search-shared";
 

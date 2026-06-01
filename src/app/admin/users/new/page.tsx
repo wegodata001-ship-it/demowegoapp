@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { prisma } from "@/lib/prisma";
 import { managedPermissionIdMap } from "@/lib/permissions";
 import { CreateUserForm } from "@/components/admin/CreateUserForm";

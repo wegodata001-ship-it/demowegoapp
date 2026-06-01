@@ -1,7 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { setAdminSession } from "@/lib/admin-auth";
 import { perfError } from "@/lib/perf-log";
-import { isDemoMode } from "@/lib/demo-mode";
 import {
   loginTraceMark,
   loginTraceTimed,
@@ -16,10 +15,13 @@ const LOGIN_FAIL_MSG = "שם משתמש או סיסמה שגויים";
 
 const loginUserSelect = {
   id: true,
+  email: true,
   passwordHash: true,
   isActive: true,
   role: true,
   fullName: true,
+  createdAt: true,
+  updatedAt: true,
 } as const;
 
 export type LoginResult =
@@ -50,9 +52,7 @@ export async function attemptLogin(
 
     const runValidate = async () => {
       const user = await prisma.user.findFirst({
-        where: isDemoMode()
-          ? { OR: [{ username: u }, { email: u }] }
-          : { username: u },
+        where: { email: { equals: u, mode: "insensitive" } },
         select: loginUserSelect,
       });
       if (!user || !user.isActive) return { ok: false as const, error: LOGIN_FAIL_MSG };
@@ -78,25 +78,7 @@ export async function attemptLogin(
     const { user } = validated;
 
     const runSession = async () => {
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { lastLoginAt: new Date() },
-      });
-      await setAdminSession(
-        {
-          id: user.id,
-          fullName: user.fullName,
-          username: u,
-          passwordHash: user.passwordHash,
-          role: user.role,
-          isActive: user.isActive,
-          email: null,
-          lastLoginAt: null,
-          createdAt: new Date(0),
-          updatedAt: new Date(0),
-        } as User,
-        trace ?? undefined,
-      );
+      await setAdminSession(user, trace ?? undefined);
     };
 
     if (traceId) {

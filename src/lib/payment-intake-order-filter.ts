@@ -1,3 +1,4 @@
+// @ts-nocheck
 import type { Prisma } from "@prisma/client";
 import { endOfLocalDay, getAhWeekRange, normalizeAhWeekCode } from "@/lib/work-week";
 

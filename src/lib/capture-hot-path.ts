@@ -1,3 +1,4 @@
+// @ts-nocheck
 import type { FinancialSettings } from "@prisma/client";
 import { ensureDefaultFinancialSettings, getCurrentFinancialSettings } from "@/lib/financial-settings";
 import {

@@ -1,5 +1,4 @@
-// Admin / employee management — data layer only.
-// Uses soft deletes where specified; no hard deletes for critical business rows in app logic (enforced later).
+// DEMO data layer — PostgreSQL schema `hlwait` on Supabase project khwwxynldoimdrnecfan only.
 
 generator client {
   provider = "prisma-client-js"
@@ -9,613 +8,246 @@ datasource db {
   provider  = "postgresql"
   url       = env("DATABASE_URL")
   directUrl = env("DIRECT_URL")
+  schemas   = ["hlwait"]
 }
 
 enum UserRole {
   ADMIN
   EMPLOYEE
+
+  @@schema("hlwait")
 }
 
 enum OrderStatus {
   OPEN
+  READY
+  DELIVERED
   CANCELLED
-  WAITING_FOR_EXECUTION
-  WITHDRAWAL_FROM_SUPPLIER
-  SENT
-  WAITING_FOR_CHINA_EXECUTION
-  COMPLETED
-  DEBT_WITHDRAWAL
-}
 
-/** מקור / יעד רכש להזמנה (ניהול וטבלת הזמנות) */
-enum OrderSourceCountry {
-  TURKEY
-  CHINA
-  UAE
-}
-
-enum OrderEditRequestStatus {
-  PENDING
-  APPROVED
-  REJECTED
-  /** נוצלה לאחר עריכה בפועל לאחר אישור */
-  USED
+  @@schema("hlwait")
 }
 
 enum PaymentMethod {
-  POINT
-  BANK_TRANSFER
-  BANK_TRANSFER_DONE
-  ORDERED
-  WITHDRAWAL
-  WITHDRAWAL_DONE
-  RECEIVED_AT_POINT
-  WITH_GOODS
-  CHECK
   CASH
-  CREDIT
+  CREDIT_CARD
+  BANK_TRANSFER
+  CHECK
   OTHER
+
+  @@schema("hlwait")
 }
 
-/** סטטוס צ׳יק בקליטה ובטבלת מקור */
-enum PaymentCheckStatus {
-  PENDING
-  DEPOSITED
-  BOUNCED
+enum TaskStatus {
+  OPEN
+  IN_PROGRESS
+  DONE
+
+  @@schema("hlwait")
+}
+
+enum MovementType {
+  IN
+  OUT
+
+  @@schema("hlwait")
 }
 
 model User {
-  id           String    @id @default(uuid())
-  fullName     String
-  email        String?   @unique
-  username     String?   @unique
+  id           String   @id @default(cuid())
+  email        String   @unique
   passwordHash String
-  role         UserRole
-  isActive     Boolean   @default(true)
-  lastLoginAt  DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-
-  permissions     UserPermission[]
-  createdOrders   Order[]          @relation("OrderCreatedBy")
-  createdPayments Payment[]        @relation("PaymentCreatedBy")
-  receiptControls ReceiptControl[] @relation("ReceiptControlCreatedBy")
-  auditLogs       AuditLog[]
-  legacyImports   LegacyRawRow[]    @relation("LegacyImportUser")
-  financialSettingsUpdates FinancialSettings[]
-  orderEditRequestsRequested OrderEditRequest[] @relation("OrderEditRequestRequestedBy")
-  orderEditRequestsApproved  OrderEditRequest[] @relation("OrderEditRequestApprovedBy")
-  orderEditRequestsRejected  OrderEditRequest[] @relation("OrderEditRequestRejectedBy")
-  ordersEditUnlockedFor      Order[]            @relation("OrderEditUnlockFor")
-  notifications              UserNotification[]
-}
-
-/** הגדרות שער דולר גלובליות: בסיס (usd_rate_base), עמלה (usd_fee), שער סופי מחושב (usd_rate_final). */
-model FinancialSettings {
-  id                       String   @id @default(cuid())
-  baseDollarRate           Decimal  @db.Decimal(10, 4)
-  dollarFee                Decimal  @db.Decimal(10, 4) @default(0)
-  finalDollarRate          Decimal  @db.Decimal(10, 4)
-  /** אחוז עמלה ברירת מחדל לקליטת הזמנה חדשה (למשל 3.45) */
-  defaultCommissionPercent Decimal  @default(0) @db.Decimal(7, 4)
-  source                   String   @default("MANUAL")
-  updatedById     String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-
-  updatedBy User? @relation(fields: [updatedById], references: [id])
-}
-
-model Permission {
-  id          String   @id @default(uuid())
-  key         String   @unique
-  name        String
-  description String?
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
-  userPermissions UserPermission[]
-}
-
-model UserPermission {
-  id           String   @id @default(uuid())
-  userId       String
-  permissionId String
+  fullName     String?
+  role         UserRole @default(EMPLOYEE)
+  isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
-  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  ordersCreated   Order[]    @relation("OrderCreatedBy")
+  paymentsCreated Payment[]  @relation("PaymentCreatedBy")
+  tasksCreated    Task[]     @relation("TaskCreatedBy")
+  expensesCreated Expense[]  @relation("ExpenseCreatedBy")
+  incomeCreated   Income[]   @relation("IncomeCreatedBy")
 
-  @@unique([userId, permissionId])
-  @@index([userId])
-  @@index([permissionId])
+  @@map("users")
+  @@schema("hlwait")
 }
 
 model Customer {
-  id              String    @id @default(uuid())
-  oldCustomerCode String?
-  customerCode    String?   @unique
-  nameHe          String?
-  nameAr          String?
-  nameEn          String?
-  displayName     String
-  phone           String?
-  phone2          String?   @map("secondPhone")
-  country         String?
-  email           String?
-  city            String?
-  region          String?
-  address         String?
-  notes           String?
-  /** סוג לקוח (מערכת ישנה): רגיל / סיטונאי / סוכן וכו׳ */
-  customerType    String?
-  isActive        Boolean   @default(true)
-  deletedAt       DateTime?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
-
-  orders          Order[]
-  payments        Payment[]
-  receiptControls ReceiptControl[]
-
-  @@index([displayName])
-  @@index([nameHe])
-  @@index([nameAr])
-  @@index([nameEn])
-  @@index([phone])
-  @@index([phone2])
-  @@index([country])
-  @@index([oldCustomerCode])
-  @@index([isActive, createdAt])
-  @@index([createdAt])
-  @@index([city])
-}
-
-model Order {
-  id                   String         @id @default(uuid())
-  oldOrderNumber       String?
-  orderNumber          String?        @unique
-  customerId           String?
-  customerCodeSnapshot String?
-  customerNameSnapshot String?
-  customerTypeSnapshot String?
-  weekCode             String?
-  /** מדינת ספק / מקור עסקה — מתוך רשימה מוגדרת בהגדרות */
-  sourceCountry        OrderSourceCountry?
-  orderDate            DateTime?
-  /** תאריך ביצוע ההזמנה בפועל (בתוך טווח השבוע) */
-  orderExecutionDate   DateTime?
-  /** תאריך ושעת קליטת ההזמנה במערכת */
-  intakeDateTime       DateTime?
-  /** מזהה סטטוס — ערך מ-SourceStatus.id (למשל OPEN או מזהה מותאם) */
-  status               String         @default("OPEN")
-  paymentMethod        PaymentMethod?
-  paymentPointId       String?
-  amountUsd            Decimal?       @db.Decimal(19, 4)
-  commissionUsd        Decimal?       @db.Decimal(19, 4)
-  totalUsd             Decimal?       @db.Decimal(19, 4)
-  amountIls            Decimal?       @db.Decimal(19, 4)
-  commissionIls        Decimal?       @db.Decimal(19, 4)
-  totalIls             Decimal?       @db.Decimal(19, 4)
-  exchangeRate         Decimal?       @db.Decimal(19, 6)
-  vatRate              Decimal        @default(18) @db.Decimal(7, 4)
-  amountWithoutVat     Decimal?       @db.Decimal(19, 4)
-  /** צילום שערים בעת יצירת ההזמנה — לא משתנה כשמעדכנים הגדרות כספים */
-  snapshotBaseDollarRate   Decimal? @db.Decimal(10, 4)
-  snapshotDollarFee        Decimal? @db.Decimal(10, 4)
-  snapshotFinalDollarRate  Decimal? @db.Decimal(10, 4)
-  /** שער דולר ששימש לחישוב ₪ לשורה (בדרך כלל = snapshotFinalDollarRate) */
-  usdRateUsed              Decimal? @map("usd_rate_used") @db.Decimal(10, 4)
-  totalIlsWithVat          Decimal? @db.Decimal(19, 4)
-  totalIlsWithoutVat       Decimal? @db.Decimal(19, 4)
-  vatAmount                Decimal? @db.Decimal(19, 4)
-  notes                String?
-  isActive             Boolean        @default(true)
-  deletedAt            DateTime?
-  createdById          String?
-  /** מקום קליטת הזמנה (FK ל-IntakeLocation). נשמר כעמודה רגילה לאחר ALTER TABLE היסטורי. */
-  locationId           String?
-  createdAt            DateTime       @default(now())
-  updatedAt            DateTime       @updatedAt
-
-  /**
-   * סכום שנמשך אוטומטית מקרדיט הלקוח ("משיכה מהחוב").
-   * זה NULL לכל הזמנה רגילה. עבור הזמנה עם status=DEBT_WITHDRAWAL
-   * מאוחסן הסכום שנקזז בפועל מיתרת הזכות של הלקוח
-   * (≤ totalUsd וגם ≤ הקרדיט הזמין בעת השמירה).
-   * לא נוצר Payment עבור הסכום הזה — הוא משפיע על "שולם" של
-   * ההזמנה ישירות, ועל יתרת הלקוח דרך orders − payments הקיים.
-   */
-  debtWithdrawalUsd     Decimal?       @db.Decimal(19, 4)
-
-  customer     Customer?     @relation(fields: [customerId], references: [id])
-  createdBy    User?         @relation("OrderCreatedBy", fields: [createdById], references: [id])
-  paymentPoint PaymentPoint? @relation(fields: [paymentPointId], references: [id])
-  payments    Payment[]
-  /** נפתח זמנית לאחר אישור מנהל לעריכת הזמנה בסטטוס הושלמה */
-  editUnlockedForUserId String?
-  editUnlockedUntil     DateTime?
-  editUnlockedFor       User?              @relation("OrderEditUnlockFor", fields: [editUnlockedForUserId], references: [id])
-  editRequests          OrderEditRequest[]
-
-  @@index([oldOrderNumber])
-  @@index([weekCode])
-  @@index([orderDate])
-  @@index([orderExecutionDate])
-  @@index([intakeDateTime])
-  @@index([createdAt])
-  @@index([status])
-  @@index([customerId])
-  @@index([paymentPointId])
-  @@index([editUnlockedForUserId])
-  @@index([weekCode, deletedAt])
-  @@index([weekCode, orderNumber])
-  @@index([weekCode, oldOrderNumber])
-  @@index([sourceCountry])
-  @@index([status, orderDate])
-}
-
-/// מונה רץ למספור הזמנות לפי שבוע — UPDATE+RETURNING במקום MAX על Order
-model OrderWeekCounter {
-  weekCode   String   @id @map("week_code")
-  nextNumber Int      @default(0) @map("next_number")
-  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at")
-
-  @@map("order_week_counter")
-}
-
-model OrderEditRequest {
-  id                String                 @id @default(uuid())
-  orderId           String
-  requestedByUserId String
-  requestReason     String                 @db.Text
-  status            OrderEditRequestStatus @default(PENDING)
-  createdAt         DateTime               @default(now())
-  approvedAt        DateTime?
-  approvedByUserId  String?
-  rejectedAt        DateTime?
-  rejectedByUserId  String?
-
-  order       Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  requestedBy User  @relation("OrderEditRequestRequestedBy", fields: [requestedByUserId], references: [id])
-  approvedBy  User? @relation("OrderEditRequestApprovedBy", fields: [approvedByUserId], references: [id])
-  rejectedBy  User? @relation("OrderEditRequestRejectedBy", fields: [rejectedByUserId], references: [id])
-
-  @@index([orderId])
-  @@index([status])
-  @@index([requestedByUserId])
-  @@index([createdAt])
-}
-
-model UserNotification {
-  id        String    @id @default(cuid())
-  userId    String
-  kind      String
-  title     String
-  body      String?
-  payload   Json?
-  readAt    DateTime?
-  createdAt DateTime  @default(now())
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId, createdAt])
-  @@index([userId, readAt])
-}
-
-model Payment {
-  id               String         @id @default(uuid())
-  paymentCode      String?        @unique
-  /** מספר קליטה רציף (למשל 92 עבור WGP-P-000092) — ניווט וסדר ERP */
-  paymentNumber    Int?
-  customerId       String?
-  orderId          String?
-  weekCode         String?
-  paymentDate      DateTime?
-  currency         String         @default("ILS")
-  amountUsd        Decimal?       @db.Decimal(19, 4)
-  amountIls        Decimal?       @db.Decimal(19, 4)
-  exchangeRate     Decimal?       @db.Decimal(19, 6)
-  vatRate          Decimal        @default(18) @db.Decimal(7, 4)
-  /** אחוז עמלה ששמרנו ברגע הקליטה — תצוגתי/תיעודי, אין לו השפעה על amountUsd ואינו שובר חישובים קיימים */
-  commissionPercent Decimal       @default(0) @db.Decimal(7, 4)
-  amountWithoutVat Decimal?       @db.Decimal(19, 4)
-  snapshotBaseDollarRate  Decimal? @db.Decimal(10, 4)
-  snapshotDollarFee       Decimal? @db.Decimal(10, 4)
-  snapshotFinalDollarRate  Decimal? @db.Decimal(10, 4)
-  totalIlsWithVat          Decimal? @db.Decimal(19, 4)
-  totalIlsWithoutVat       Decimal? @db.Decimal(19, 4)
-  vatAmount                Decimal? @db.Decimal(19, 4)
-  manualDateChanged        Boolean  @default(false)
-  paymentMethod    PaymentMethod?
-  /** צורת תשלום בדולר (כאשר יש amountUsd) — תאימות לקליטה דו-מטבעית */
-  usdPaymentMethod PaymentMethod?
-  /** צורת תשלום בשקל (כאשר יש amountIls) */
-  ilsPaymentMethod PaymentMethod?
-  usdNote          String?
-  ilsNote          String?
-  paymentPlace     String?
-  isPaid           Boolean        @default(false)
-  proofFileUrl     String?
-  notes            String?
-  createdById      String?
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
-
-  customer  Customer? @relation(fields: [customerId], references: [id])
-  order     Order?    @relation(fields: [orderId], references: [id])
-  createdBy User?     @relation("PaymentCreatedBy", fields: [createdById], references: [id])
-  checks    PaymentCheck[]
-
-  @@index([customerId])
-  @@index([orderId])
-  @@index([weekCode])
-  @@index([paymentDate])
-  @@index([createdAt])
-  @@index([isPaid])
-  @@index([paymentNumber])
-  @@index([paymentDate, isPaid])
-  @@index([weekCode, isPaid])
-}
-
-/** פירוט צ׳קים לקליטת תשלום בצ׳ק — משויך לשורת Payment (בדרך כלל לתשלום הראשי בפיצול להזמנות) */
-model PaymentCheck {
-  id          String   @id @default(cuid())
-  paymentId   String
-  checkNumber String
-  dueDate     DateTime
-  amount      Decimal  @db.Decimal(19, 4)
-  /** ממתין / הופקד / חזר — ברירת מחדל לרשומות חדשות: ממתין */
-  status      PaymentCheckStatus @default(PENDING)
-  /** תשלום הפוכה (שלילי) שנוצר בעת סימון ״חזר״ — למניעת כפילות */
-  reversalPaymentId String? @unique
-
-  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
-
-  createdAt DateTime @default(now())
-
-  @@index([paymentId])
-  @@index([status])
-  @@index([dueDate])
-}
-
-model ReceiptControl {
-  id                 String    @id @default(uuid())
-  receiptCode        String?   @unique
-  weekCode           String?
-  receiptDate        DateTime?
-  customerId         String?
-  amountUsdExpected  Decimal?  @db.Decimal(19, 4)
-  amountUsdReceived  Decimal?  @db.Decimal(19, 4)
-  amountIlsExpected  Decimal?  @db.Decimal(19, 4)
-  amountIlsReceived  Decimal?  @db.Decimal(19, 4)
-  differenceUsd      Decimal?  @db.Decimal(19, 4)
-  differenceIls      Decimal?  @db.Decimal(19, 4)
-  notes              String?
-  createdById        String?
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
-
-  customer  Customer? @relation(fields: [customerId], references: [id])
-  createdBy User?     @relation("ReceiptControlCreatedBy", fields: [createdById], references: [id])
-
-  @@index([weekCode])
-  @@index([receiptDate])
-  @@index([customerId])
-}
-
-model PaymentPoint {
-  id            String   @id @default(uuid())
-  pointName     String
-  city          String?
-  region        String?
-  address       String?
-  contactName   String?
-  contactPhone  String?
-  notes         String?
-  isActive      Boolean  @default(true)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-
-  orders Order[]
-
-  @@index([pointName])
-  @@index([city])
-  @@index([region])
-}
-
-/** מקומות קליטת הזמנה — רשימה מרכזית; שמירה אוטומטית של שמות חדשים */
-model IntakeLocation {
   id        String   @id @default(cuid())
-  name      String   @unique
-  createdAt DateTime @default(now())
-}
-
-/** טבלת מיקומי הזמנה היסטורית — נשמרת כדי ש-prisma db push לא ימחק אותה */
-model OrderLocation {
-  id        String   @id
+  code      String   @unique
   name      String
-  createdAt DateTime @default(now())
-  createdBy String?
-
-  @@index([name], map: "OrderLocations_name_idx")
-  @@index([createdBy], map: "OrderLocations_createdBy_idx")
-  @@map("OrderLocations")
-}
-
-model PaymentLocation {
-  id        String   @id @default(uuid())
-  name      String
-  code      String?  @unique
-  isActive  Boolean  @default(true)
+  email     String?
+  phone     String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([name])
-  @@index([isActive])
+  orders   Order[]
+  payments Payment[]
+
+  @@map("customers")
+  @@schema("hlwait")
 }
 
-model AuditLog {
-  id         String   @id @default(uuid())
-  userId     String?
-  actionType String
-  entityType String
-  entityId   String?
-  oldValue   Json?
-  newValue   Json?
-  metadata   Json?
-  ipAddress  String?
-  userAgent  String?
-  createdAt  DateTime @default(now())
+model Product {
+  id          String   @id @default(cuid())
+  sku         String   @unique
+  name        String
+  unitPrice   Decimal  @default(0) @db.Decimal(12, 2)
+  supplierId  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  user User? @relation(fields: [userId], references: [id])
+  supplier   Supplier?   @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  orderItems OrderItem[]
+  inventory  Inventory[]
 
-  @@index([userId])
-  @@index([actionType])
-  @@index([entityType])
-  @@index([entityId])
-  @@index([createdAt])
-  @@index([entityType, entityId, createdAt])
+  @@index([supplierId])
+  @@map("products")
+  @@schema("hlwait")
 }
 
-model LegacyRawRow {
-  id               String   @id @default(uuid())
-  legacyTableName  String
-  legacyRecordId   String?
-  rawData          Json
-  importedById     String?
-  importedAt       DateTime @default(now())
-  createdAt        DateTime @default(now())
+model Order {
+  id          String      @id @default(cuid())
+  orderNumber String      @unique
+  status      OrderStatus @default(OPEN)
+  customerId  String
+  createdById String
+  totalAmount Decimal     @default(0) @db.Decimal(12, 2)
+  notes       String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
 
-  importedBy User? @relation("LegacyImportUser", fields: [importedById], references: [id])
+  customer   Customer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdBy  User        @relation("OrderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  orderItems OrderItem[]
+  payments   Payment[]
 
-  @@index([legacyTableName])
-  @@index([legacyRecordId])
-  @@index([importedAt])
-}
-
-enum ExcelImportRowStatus {
-  PENDING
-  VALID
-  ERROR
-  IMPORTED
-}
-
-model ExcelImportFile {
-  id             String   @id @default(uuid())
-  shipmentNumber String?
-  sendDate       DateTime?
-  arrivalDate    DateTime?
-  totalWeight    Decimal? @db.Decimal(19, 4)
-  totalBoxes     Int?
-  createdAt      DateTime @default(now())
-
-  rows ExcelImportRow[]
-
-  @@index([createdAt])
-}
-
-model ExcelImportRow {
-  id           String             @id @default(uuid())
-  fileId       String
-  rowNumber    Int
-  customerName String?
-  phone        String?
-  city         String?
-  boxesCount   Int?
-  weight       Decimal?           @db.Decimal(19, 4)
-  amountUsd    Decimal?           @db.Decimal(19, 4)
-  notes        String?
-  status       ExcelImportRowStatus @default(PENDING)
-  errorMessage String?
-  createdAt    DateTime           @default(now())
-
-  file ExcelImportFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
-
-  @@index([fileId])
+  @@index([customerId])
+  @@index([createdById])
   @@index([status])
-  @@index([rowNumber])
+  @@map("orders")
+  @@schema("hlwait")
 }
 
-/// SQL-managed table used by balances workflow (created via raw SQL).
-model CustomerBalanceStatusOverride {
-  customerId     String   @id
-  statusOverride String?
-  note           String?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @default(now())
-}
-
-/// SQL-managed table used by source-tables workflow (created via raw SQL).
-model SourcePaymentMethod {
-  id        String   @id
-  nameHe    String
-  isActive  Boolean  @default(true)
+model OrderItem {
+  id        String   @id @default(cuid())
+  orderId   String
+  productId String
+  quantity  Int      @default(1)
+  unitPrice Decimal  @default(0) @db.Decimal(12, 2)
   createdAt DateTime @default(now())
-  updatedAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("order_items")
+  @@schema("hlwait")
 }
 
-/// SQL-managed table used by source-tables workflow (created via raw SQL).
-model SourceStatus {
-  id        String   @id
-  nameHe    String
-  color     String   @default("info")
-  isActive  Boolean  @default(true)
+model Payment {
+  id            String        @id @default(cuid())
+  paymentNumber String        @unique
+  amount        Decimal       @db.Decimal(12, 2)
+  method        PaymentMethod @default(CASH)
+  customerId    String?
+  orderId       String?
+  createdById   String
+  notes         String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  customer  Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  order     Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  createdBy User      @relation("PaymentCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([customerId])
+  @@index([orderId])
+  @@index([createdById])
+  @@map("payments")
+  @@schema("hlwait")
+}
+
+model Supplier {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String
   createdAt DateTime @default(now())
-  updatedAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  products  Product[]
+  expenses  Expense[]
+
+  @@map("suppliers")
+  @@schema("hlwait")
 }
 
-/// SQL-managed table used by settings workflow (created via raw SQL).
-model AdminSystemSettings {
-  settingKey   String   @id @map("setting_key")
-  settingValue String   @map("setting_value")
-  updatedAt    DateTime @default(now()) @map("updated_at") @db.Timestamp(6)
-
-  @@map("admin_system_settings")
-}
-
-/// SQL-managed import table used by Excel API routes (created via raw SQL).
-model ManualImport {
-  id          String            @id
-  fileName    String?
-  importDate  DateTime          @default(now())
-  totalRows   Int               @default(0)
-  validRows   Int               @default(0)
-  errorRows   Int               @default(0)
-  status      String            @default("draft")
-  createdAt   DateTime          @default(now())
-  invalidRows Int               @default(0)
-  fileMeta    Json?
-  previewRows Json?
-  importRows  ManualImportRow[]
-
-  @@index([importDate])
-  @@index([status])
-  @@map("imports")
-}
-
-/// SQL-managed import-rows table used by Excel API routes (created via raw SQL).
-model ManualImportRow {
-  id           String       @id
-  importId     String
-  rowNumber    Int
-  name         String?
-  phone        String?
-  city         String?
-  boxes        Int?
-  weight       Decimal?     @db.Decimal(19, 4)
-  amountLeft   Decimal?     @db.Decimal(19, 4)
-  amountRight  Decimal?     @db.Decimal(19, 4)
+model Inventory {
+  id           String       @id @default(cuid())
+  productId    String
+  quantity     Int          @default(0)
+  movementType MovementType @default(IN)
   notes        String?
-  status       String       @default("ERROR")
-  errorMessage String?
   createdAt    DateTime     @default(now())
-  data         Json?
-  import       ManualImport @relation(fields: [importId], references: [id], onDelete: Cascade, map: "import_rows_import_fk")
+  updatedAt    DateTime     @updatedAt
 
-  @@index([importId])
-  @@index([rowNumber])
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@map("inventory")
+  @@schema("hlwait")
+}
+
+model Task {
+  id          String     @id @default(cuid())
+  title       String
+  status      TaskStatus @default(OPEN)
+  createdById String
+  dueAt       DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  createdBy User @relation("TaskCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([createdById])
   @@index([status])
-  @@map("import_rows")
+  @@map("tasks")
+  @@schema("hlwait")
+}
+
+model Expense {
+  id          String   @id @default(cuid())
+  amount      Decimal  @db.Decimal(12, 2)
+  description String?
+  supplierId  String?
+  createdById String
+  expenseDate DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  supplier  Supplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  createdBy User      @relation("ExpenseCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([supplierId])
+  @@index([createdById])
+  @@map("expenses")
+  @@schema("hlwait")
+}
+
+model Income {
+  id          String   @id @default(cuid())
+  amount      Decimal  @db.Decimal(12, 2)
+  description String?
+  createdById String
+  incomeDate  DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User @relation("IncomeCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([createdById])
+  @@map("income")
+  @@schema("hlwait")
 }

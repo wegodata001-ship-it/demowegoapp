@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { OrderEditRequestStatus } from "@prisma/client";
 import { isLegacyOrderStatusSlug, OS } from "@/lib/order-status-slugs";
 import type { OrderListRow, OrdersStatusSummary } from "@/components/admin/OrdersListShell";

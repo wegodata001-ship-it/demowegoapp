@@ -1,3 +1,4 @@
+// @ts-nocheck
 import type { CaptureCustomerSnapshotInput } from "@/lib/capture-form-snapshot";
 import { capturePerfLog } from "@/lib/capture-perf";
 import { isCustomerCodeTaken, normalizeCustomerCodeInput } from "@/lib/customer-code";

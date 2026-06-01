@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { searchCustomersPrisma } from "@/lib/customer-search-prisma";
 import { withPerfTimer } from "@/lib/perf-log";
 

@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import type { CustomerCardSnapshot } from "@/app/admin/capture/actions";

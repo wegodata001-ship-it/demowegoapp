@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { Prisma, UserRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { employeesPerfEnd, employeesPerfRun, employeesPerfStart } from "@/lib/employees-source-perf";

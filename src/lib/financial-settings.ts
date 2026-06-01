@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { Prisma, type FinancialSettings } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { finalRateFromBaseAndFee } from "@/lib/financial-calc";

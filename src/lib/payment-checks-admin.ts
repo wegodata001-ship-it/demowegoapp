@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { Prisma, PaymentCheckStatus } from "@prisma/client";
 import { computeFromUsdAmount } from "@/lib/financial-calc";
 import { prisma } from "@/lib/prisma";

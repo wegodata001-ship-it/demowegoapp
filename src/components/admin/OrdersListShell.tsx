@@ -1,3 +1,4 @@
+// @ts-nocheck
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";

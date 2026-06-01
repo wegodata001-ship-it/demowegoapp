@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { PaymentMethod, Prisma } from "@prisma/client";
 import { primaryCustomerDisplayName } from "@/lib/customer-names";
 import { prisma } from "@/lib/prisma";

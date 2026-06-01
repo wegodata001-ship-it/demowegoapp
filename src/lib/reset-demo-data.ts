@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
-import { runDemoSeed } from "../../prisma/seed-demo";
+import { execSync } from "node:child_process";
 import { clearDemoData, type ClearDemoDataResult } from "@/lib/clear-demo-data";
 
 export type ResetDemoDataResult = ClearDemoDataResult & {
@@ -7,10 +7,11 @@ export type ResetDemoDataResult = ClearDemoDataResult & {
   seedSummary: string[];
 };
 
-/** Wipe business data and restore original demo seed (DEMO_MODE only). */
+/** Wipe hlwait business data and re-run prisma/seed.ts (DEMO_MODE only). */
 export async function resetDemoDatabase(prisma: PrismaClient): Promise<ResetDemoDataResult> {
   const cleared = await clearDemoData(prisma);
-  const seedSummary = await runDemoSeed(prisma, { skipWipe: true });
+  const out = execSync("npx tsx prisma/seed.ts", { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const seedSummary = out.trim().split("\n").filter(Boolean);
 
   return {
     ...cleared,

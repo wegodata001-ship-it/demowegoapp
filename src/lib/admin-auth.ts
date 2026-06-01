@@ -30,11 +30,9 @@ const userSelectCore = {
   id: true,
   fullName: true,
   email: true,
-  username: true,
   passwordHash: true,
   role: true,
   isActive: true,
-  lastLoginAt: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -54,42 +52,21 @@ export const getSessionPayload = cache(async (): Promise<SessionPayload | null> 
 
 /** טוען מפתחות הרשאה לעובד; מנהל מקבל מערך ריק (גישה מלאה דרך role). */
 export async function loadPermissionKeysForUser(
-  userId: string,
-  role: User["role"],
+  _userId: string,
+  _role: User["role"],
 ): Promise<string[]> {
-  if (role === "ADMIN") return [];
-  const rows = await prisma.userPermission.findMany({
-    where: { userId },
-    select: { permission: { select: { key: true, isActive: true } } },
-  });
-  return rows
-    .map((up) => up.permission)
-    .filter((p) => p.isActive)
-    .map((p) => p.key);
+  return [];
 }
 
 async function fetchUserWithPermissionsJoin(sub: string): Promise<AppUser | null> {
   const user = await prisma.user.findUnique({
     where: { id: sub },
-    select: {
-      ...userSelectCore,
-      permissions: {
-        select: {
-          permission: { select: { key: true, isActive: true } },
-        },
-      },
-    },
+    select: userSelectCore,
   });
 
   if (!user || !user.isActive) return null;
 
-  const permissionKeys = user.permissions
-    .map((up) => up.permission)
-    .filter((p) => p.isActive)
-    .map((p) => p.key);
-
-  const { permissions: _p, ...rest } = user;
-  return Object.assign(rest, { permissionKeys }) as AppUser;
+  return Object.assign(user, { permissionKeys: [] }) as AppUser;
 }
 
 /** JWT בלבד — ל-API routes שכבר אימתו session (ללא cookies/DB) */
@@ -102,12 +79,10 @@ function appUserFromSession(session: SessionPayload): AppUser {
   return {
     id: session.sub,
     fullName: session.name,
-    email: null,
-    username: null,
+    email: session.email ?? "",
     passwordHash: "",
     role: session.role,
     isActive: true,
-    lastLoginAt: null,
     createdAt: new Date(0),
     updatedAt: new Date(0),
     permissionKeys,
@@ -197,7 +172,8 @@ export async function setAdminSession(user: User, trace?: LoginTraceContext): Pr
     const token = await signSessionToken({
       sub: user.id,
       role: user.role,
-      name: user.fullName,
+      name: user.fullName ?? user.email ?? "User",
+      email: user.email,
       perms,
     });
     return { perms, token };

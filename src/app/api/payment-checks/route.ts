@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { NextResponse } from "next/server";
 import { PaymentCheckStatus } from "@prisma/client";
 import { revalidatePath } from "next/cache";

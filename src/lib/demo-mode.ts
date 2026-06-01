@@ -13,7 +13,14 @@ export function getDemoModePublicConfig(): { isDemoMode: boolean } {
   return { isDemoMode: isDemoMode() };
 }
 
-/** Fail fast if demo app is wired to production database. */
+/** Dedicated DEMO Supabase project ref — never use production or legacy projects. */
+export const DEMO_SUPABASE_PROJECT_REF = "khwwxynldoimdrnecfan";
+
+const BLOCKED_PROJECT_REFS = [
+  "qileqmeisvibtkvpigct", // legacy project — do not connect
+] as const;
+
+/** Fail fast if demo app is wired to production or a non-demo Supabase project. */
 export function assertDemoDatabaseSafe(): void {
   if (!isDemoMode()) return;
 
@@ -27,14 +34,26 @@ export function assertDemoDatabaseSafe(): void {
     throw new Error("DEMO_MODE: DATABASE_URL must not match PRODUCTION_DATABASE_URL.");
   }
 
+  const urlLower = dbUrl.toLowerCase();
+  if (!urlLower.includes(DEMO_SUPABASE_PROJECT_REF)) {
+    throw new Error(
+      `DEMO_MODE: DATABASE_URL must target Supabase project ${DEMO_SUPABASE_PROJECT_REF} only.`,
+    );
+  }
+
+  for (const blocked of BLOCKED_PROJECT_REFS) {
+    if (urlLower.includes(blocked)) {
+      throw new Error(`DEMO_MODE: DATABASE_URL must not use blocked project ref (${blocked}).`);
+    }
+  }
+
   const blockedHosts = (process.env.DEMO_BLOCKED_DB_HOSTS ?? "")
     .split(",")
     .map((h) => h.trim().toLowerCase())
     .filter(Boolean);
 
-  const host = dbUrl.toLowerCase();
   for (const blocked of blockedHosts) {
-    if (host.includes(blocked)) {
+    if (urlLower.includes(blocked)) {
       throw new Error(`DEMO_MODE: DATABASE_URL host is blocked (${blocked}). Use the demo Supabase project only.`);
     }
   }

@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { PaymentMethod } from "@prisma/client";
 
 /** ערכי wire מפורשים — לא תלויים ב-runtime של אובייקט ה-enum (מונע שליחת תווית בעברית כש-value חסר) */

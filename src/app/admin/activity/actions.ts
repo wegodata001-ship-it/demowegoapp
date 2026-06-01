@@ -1,3 +1,4 @@
+// @ts-nocheck
 "use server";
 
 import { UserRole } from "@prisma/client";

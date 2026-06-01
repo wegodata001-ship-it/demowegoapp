@@ -3,21 +3,16 @@ import type { PrismaClient } from "@prisma/client";
 export const CLEAR_DEMO_DATA_CONFIRMATION = "DELETE DEMO DATA";
 
 export type ClearDemoDataCounts = {
-  paymentChecks: number;
   payments: number;
-  orderEditRequests: number;
+  orderItems: number;
   orders: number;
-  receiptControls: number;
-  customerBalanceOverrides: number;
   customers: number;
-  excelImportRows: number;
-  excelImportFiles: number;
-  manualImportRows: number;
-  manualImports: number;
-  userNotifications: number;
-  auditLogs: number;
-  legacyRawRows: number;
-  employeeUsers: number;
+  products: number;
+  inventory: number;
+  tasks: number;
+  expenses: number;
+  income: number;
+  suppliers: number;
 };
 
 export type ClearDemoDataPlan = {
@@ -40,153 +35,71 @@ export function isClearDemoConfirmationValid(input: string): boolean {
   return normalizeClearDemoConfirmation(input) === CLEAR_DEMO_DATA_CONFIRMATION;
 }
 
-type Db = PrismaClient;
-
-const PRESERVED_TABLES = [
-  "User: כל משתמשי ADMIN ו-EMPLOYEE (כולל SUPER_ADMIN_EMAIL)",
-  "Permission / UserPermission — לא נמחקים",
-  "FinancialSettings",
-  "AdminSystemSettings",
-  "SourcePaymentMethod",
-  "SourceStatus",
-  "PaymentPoint",
-  "PaymentLocation",
-  "IntakeLocation",
-  "OrderLocation",
-  "Prisma migrations and schema",
-];
-
-function superAdminEmail(): string | null {
-  const email = process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase();
-  return email || null;
-}
-
 export function canClearDemoData(user: { role: string; email?: string | null }): boolean {
-  if (user.role !== "ADMIN") return false;
-  const email = superAdminEmail();
-  if (!email) return true;
-  return (user.email ?? "").trim().toLowerCase() === email;
+  return user.role === "ADMIN";
 }
 
-export async function getClearDemoDataPlan(prisma: Db): Promise<ClearDemoDataPlan> {
+async function countAll(prisma: PrismaClient): Promise<ClearDemoDataCounts> {
   const [
-    paymentChecks,
     payments,
-    orderEditRequests,
+    orderItems,
     orders,
-    receiptControls,
-    customerBalanceOverrides,
     customers,
-    excelImportRows,
-    excelImportFiles,
-    manualImportRows,
-    manualImports,
-    userNotifications,
-    auditLogs,
-    legacyRawRows,
+    products,
+    inventory,
+    tasks,
+    expenses,
+    income,
+    suppliers,
   ] = await Promise.all([
-    prisma.paymentCheck.count(),
     prisma.payment.count(),
-    prisma.orderEditRequest.count(),
+    prisma.orderItem.count(),
     prisma.order.count(),
-    prisma.receiptControl.count(),
-    prisma.customerBalanceStatusOverride.count(),
     prisma.customer.count(),
-    prisma.excelImportRow.count(),
-    prisma.excelImportFile.count(),
-    prisma.manualImportRow.count(),
-    prisma.manualImport.count(),
-    prisma.userNotification.count(),
-    prisma.auditLog.count(),
-    prisma.legacyRawRow.count(),
+    prisma.product.count(),
+    prisma.inventory.count(),
+    prisma.task.count(),
+    prisma.expense.count(),
+    prisma.income.count(),
+    prisma.supplier.count(),
   ]);
-
   return {
-    counts: {
-      paymentChecks,
-      payments,
-      orderEditRequests,
-      orders,
-      receiptControls,
-      customerBalanceOverrides,
-      customers,
-      excelImportRows,
-      excelImportFiles,
-      manualImportRows,
-      manualImports,
-      userNotifications,
-      auditLogs,
-      legacyRawRows,
-      employeeUsers: 0,
-    },
-    preserved: PRESERVED_TABLES,
-    resetNotes: resetNumberCounters(),
+    payments,
+    orderItems,
+    orders,
+    customers,
+    products,
+    inventory,
+    tasks,
+    expenses,
+    income,
+    suppliers,
   };
 }
 
-export function resetNumberCounters(): string[] {
-  return [
-    "Payment capture codes reset implicitly: after deleting payments, allocateNextPaymentCapture starts again at WGP-P-000001.",
-    "Order numbers reset implicitly per AH week: after deleting orders, generateNextOrderNumber starts again at {week}-0001.",
-    "No database sequences are reset because business numbers are derived from existing rows, not SQL sequences.",
-  ];
+export async function getClearDemoDataPlan(prisma: PrismaClient): Promise<ClearDemoDataPlan> {
+  const counts = await countAll(prisma);
+  return {
+    counts,
+    preserved: ["hlwait.users — admin@demo.com, employee@demo.com"],
+    resetNotes: ["מוחק נתוני עסק ב-hlwait בלבד"],
+  };
 }
 
-export async function clearDemoData(prisma: Db): Promise<ClearDemoDataResult> {
-  const before = await getClearDemoDataPlan(prisma);
-
-  const deleted = await prisma.$transaction(
-    async (tx) => {
-      const paymentChecks = (await tx.paymentCheck.deleteMany()).count;
-      const payments = (await tx.payment.deleteMany()).count;
-
-      const orderEditRequests = (await tx.orderEditRequest.deleteMany()).count;
-      const orders = (await tx.order.deleteMany()).count;
-
-      const receiptControls = (await tx.receiptControl.deleteMany()).count;
-      const customerBalanceOverrides = (await tx.customerBalanceStatusOverride.deleteMany()).count;
-      const customers = (await tx.customer.deleteMany()).count;
-
-      const excelImportRows = (await tx.excelImportRow.deleteMany()).count;
-      const excelImportFiles = (await tx.excelImportFile.deleteMany()).count;
-      const manualImportRows = (await tx.manualImportRow.deleteMany()).count;
-      const manualImports = (await tx.manualImport.deleteMany()).count;
-
-      const userNotifications = (await tx.userNotification.deleteMany()).count;
-      const auditLogs = (await tx.auditLog.deleteMany()).count;
-      const legacyRawRows = (await tx.legacyRawRow.deleteMany()).count;
-
-      return {
-        paymentChecks,
-        payments,
-        orderEditRequests,
-        orders,
-        receiptControls,
-        customerBalanceOverrides,
-        customers,
-        excelImportRows,
-        excelImportFiles,
-        manualImportRows,
-        manualImports,
-        userNotifications,
-        auditLogs,
-        legacyRawRows,
-        employeeUsers: 0,
-      } satisfies ClearDemoDataCounts;
-    },
-    { maxWait: 10_000, timeout: 120_000 },
-  );
-
-  const afterPlan = await getClearDemoDataPlan(prisma);
-  const plannedTotal = Object.values(before.counts).reduce((sum, n) => sum + n, 0);
-  const deletedTotal = Object.values(deleted).reduce((sum, n) => sum + n, 0);
-  if (plannedTotal > 0 && deletedTotal === 0) {
-    throw new Error("לא נמחקו רשומות — בדוק חיבור למסד הנתונים (DATABASE_URL)");
-  }
-
-  return {
-    deletedAt: new Date().toISOString(),
-    deleted,
-    remaining: afterPlan.counts,
-  };
+export async function clearDemoData(prisma: PrismaClient): Promise<ClearDemoDataResult> {
+  const deleted = await countAll(prisma);
+  await prisma.$transaction([
+    prisma.payment.deleteMany(),
+    prisma.orderItem.deleteMany(),
+    prisma.order.deleteMany(),
+    prisma.inventory.deleteMany(),
+    prisma.task.deleteMany(),
+    prisma.expense.deleteMany(),
+    prisma.income.deleteMany(),
+    prisma.product.deleteMany(),
+    prisma.customer.deleteMany(),
+    prisma.supplier.deleteMany(),
+  ]);
+  const remaining = await countAll(prisma);
+  return { deletedAt: new Date().toISOString(), deleted, remaining };
 }

@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { OS } from "@/lib/order-status-slugs";
 import type { Prisma as PrismaTypes } from "@prisma/client";

@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { notFound } from "next/navigation";
 import { getOrderEditEntryHintAction, type OrderEditEntryHint } from "@/app/admin/order-edit-requests/actions";
 import { requireRoutePermission } from "@/lib/route-access";

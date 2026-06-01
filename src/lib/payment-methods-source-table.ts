@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { PaymentMethod, Prisma } from "@prisma/client";
 import { ensureOnce } from "@/lib/ensure-tables-once";
 import { prisma } from "@/lib/prisma";

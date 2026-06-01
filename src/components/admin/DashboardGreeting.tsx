@@ -6,7 +6,7 @@ export async function DashboardGreeting() {
   const trace = await getLoginTraceFromCookies();
   if (trace) loginTraceMark(trace, "8.adminPage", { segment: "greeting" });
   const me = await requireAuth();
-  const displayName = me.fullName?.trim() || me.username || "משתמש";
+  const displayName = me.fullName?.trim() || me.email || "משתמש";
   return (
     <header className="adm-dash-home-bar adm-dash-reveal">
       <p className="adm-dash-home-bar__greet">
