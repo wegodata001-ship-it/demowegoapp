@@ -30,6 +30,7 @@ export type NavItemDef = {
   /** פותח חלון במקום ניווט (ללא שינוי route) */
   openWindow?: AdminWindowPayload;
   /** פותח מודאל הגדרות כספים (state מקומי, בלי query) */
+  openFinancialModal?: boolean;
   /** רק בסביבת DEMO_MODE */
   demoOnly?: boolean;
 };
