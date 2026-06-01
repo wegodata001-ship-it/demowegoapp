@@ -1,5 +1,8 @@
 import { PrismaClient } from "@prisma/client";
 import { perfEnabled } from "@/lib/perf-log";
+import { assertDemoDatabaseSafe } from "@/lib/demo-mode";
+
+assertDemoDatabaseSafe();
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;

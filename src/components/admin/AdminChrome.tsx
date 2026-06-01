@@ -26,6 +26,7 @@ type Props = {
   viewerIsAdmin: boolean;
   /** Skip order-status catalog fetch on lightweight routes (e.g. source tables). */
   loadOrderStatusCatalog?: boolean;
+  showDemoBadge?: boolean;
 };
 
 export function AdminChrome({
@@ -41,6 +42,7 @@ export function AdminChrome({
   canCreateCustomer,
   viewerIsAdmin,
   loadOrderStatusCatalog = true,
+  showDemoBadge = false,
 }: Props) {
   const onToast = useAdminToast();
 
@@ -56,6 +58,7 @@ export function AdminChrome({
           roleLabel={roleLabel}
           financial={financial}
           canManageFinancial={canManageFinancial}
+          showDemoBadge={showDemoBadge}
         />
         <div className="adm-chrome-below-header">
           <GlobalFilterBar financial={financial} canManageFinancial={canManageFinancial} />

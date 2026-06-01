@@ -11,6 +11,7 @@ import type { AdminRouteMode } from "@/lib/admin-route-mode";
 import { getLoginTraceFromCookies } from "@/lib/login-trace-server";
 import { loginTraceMark, loginTraceTimed } from "@/lib/login-trace";
 import { withPerfTimer } from "@/lib/perf-log";
+import { isDemoMode } from "@/lib/demo-mode";
 
 type Props = {
   mode: AdminRouteMode;
@@ -64,6 +65,7 @@ export async function AdminShellLayout({ mode, children }: Props) {
               canCreateCustomer={userHasAnyPermission(user, ["create_orders"])}
               viewerIsAdmin={isAdmin}
               loadOrderStatusCatalog={!isLight}
+              showDemoBadge={isDemoMode()}
             >
               {children}
             </AdminChrome>

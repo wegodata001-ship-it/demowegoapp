@@ -9,6 +9,7 @@ import { shouldShowGlobalFilter } from "@/components/admin/GlobalFilterBar";
 import { useAdminFinancialModal } from "@/components/admin/AdminFinancialModalContext";
 import { AdminLiveClock } from "@/components/admin/AdminLiveClock";
 import { WegoBrandLogo } from "@/components/admin/WegoBrandLogo";
+import { DemoEnvironmentBadge } from "@/components/admin/DemoEnvironmentBadge";
 
 function titleForPath(pathname: string): string {
   if (pathname === "/admin") return "מסך הבית";
@@ -32,9 +33,10 @@ type Props = {
   roleLabel: string;
   financial: SerializedFinancial | null;
   canManageFinancial: boolean;
+  showDemoBadge?: boolean;
 };
 
-export function AdminTopBar({ displayName, roleLabel, financial, canManageFinancial }: Props) {
+export function AdminTopBar({ displayName, roleLabel, financial, canManageFinancial, showDemoBadge = false }: Props) {
   const pathname = usePathname();
   const sp = useSearchParams();
   const navLayout = useAdminNavLayout();
@@ -65,11 +67,15 @@ export function AdminTopBar({ displayName, roleLabel, financial, canManageFinanc
           ) : null}
           <WegoBrandLogo size={36} className="adm-header-mark" />
           <div className="adm-page-headline">
-            <div className="adm-page-headline-title">{titleForPath(pathname)}</div>
+            <div className="adm-page-headline-title">
+              {titleForPath(pathname)}
+              {showDemoBadge ? <DemoEnvironmentBadge compact className="adm-demo-badge--inline" /> : null}
+            </div>
             <div className="adm-page-headline-brand">וויגו פרו — מערכת לוגיסטיקה</div>
           </div>
         </div>
         <div className="adm-header-meta adm-header-meta--rtl">
+          {showDemoBadge ? <DemoEnvironmentBadge /> : null}
           <AdminLiveClock className="adm-live-clock--header" />
           {!showGlobalFilters ? (
             <>

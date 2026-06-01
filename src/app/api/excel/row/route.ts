@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAuth, userHasAnyPermission } from "@/lib/admin-auth";
 import { ensureExcelImportTables } from "@/lib/excel-import";
 import { prisma } from "@/lib/prisma";
+import { demoPermanentDeleteBlocked } from "@/lib/demo-mode";
 
 export const runtime = "nodejs";
 
@@ -105,6 +106,8 @@ export async function PATCH(req: Request) {
 
 export async function DELETE(req: Request) {
   try {
+    const blocked = demoPermanentDeleteBlocked();
+    if (blocked) return NextResponse.json({ ok: false, error: blocked }, { status: 403 });
     const me = await requireAuth();
     if (!userHasAnyPermission(me, ["import_excel"])) {
       return NextResponse.json({ ok: false, error: "אין הרשאה" }, { status: 403 });

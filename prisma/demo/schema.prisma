@@ -1,0 +1,629 @@
+// WEGO Logistics — DEMO database schema only.
+// All tables are prefixed with wego_. Never point production DATABASE_URL here.
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../node_modules/@prisma-demo/client"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DEMO_DATABASE_URL")
+  directUrl = env("DEMO_DIRECT_URL")
+  schemas   = ["demo"]
+}
+
+// ─── Administration ───────────────────────────────────────────────────────────
+
+model wego_roles {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  name        String
+  description String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  users       wego_users[]
+  permissions wego_role_permissions[]
+
+  @@schema("demo")
+  @@map("wego_roles")
+}
+
+model wego_permissions {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  name        String
+  description String?
+  module      String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  roles wego_role_permissions[]
+
+  @@schema("demo")
+  @@map("wego_permissions")
+}
+
+model wego_role_permissions {
+  id           String   @id @default(uuid())
+  roleId       String   @map("role_id")
+  permissionId String   @map("permission_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  role       wego_roles       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission wego_permissions @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([roleId])
+  @@index([permissionId])
+  @@schema("demo")
+  @@map("wego_role_permissions")
+}
+
+model wego_users {
+  id           String    @id @default(uuid())
+  fullName     String    @map("full_name")
+  email        String?   @unique
+  username     String?   @unique
+  passwordHash String    @map("password_hash")
+  roleId       String?   @map("role_id")
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  role                 wego_roles?                @relation(fields: [roleId], references: [id])
+  auditLogs            wego_audit_logs[]
+  ordersCreated        wego_orders[]              @relation("wego_orders_created_by")
+  paymentsCreated      wego_payments[]            @relation("wego_payments_created_by")
+  orderStatusChanges   wego_order_status_history[] @relation("wego_order_status_changed_by")
+  tasksAssigned        wego_tasks[]               @relation("wego_tasks_assigned_to")
+  tasksCreated         wego_tasks[]               @relation("wego_tasks_created_by")
+  notifications        wego_notifications[]
+  expensesPaid         wego_expenses[]            @relation("wego_expenses_paid_by")
+  financialTransactions wego_financial_transactions[] @relation("wego_financial_transactions_created_by")
+  reportsGenerated     wego_reports[]             @relation("wego_reports_generated_by")
+
+  @@index([roleId])
+  @@schema("demo")
+  @@map("wego_users")
+}
+
+model wego_audit_logs {
+  id         String   @id @default(uuid())
+  userId     String?  @map("user_id")
+  actionType String   @map("action_type")
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  oldValue   Json?    @map("old_value")
+  newValue   Json?    @map("new_value")
+  metadata   Json?
+  ipAddress  String?  @map("ip_address")
+  userAgent  String?  @map("user_agent")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  user wego_users? @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([actionType])
+  @@index([entityType])
+  @@index([entityId])
+  @@index([createdAt])
+  @@schema("demo")
+  @@map("wego_audit_logs")
+}
+
+// ─── Customer Module ────────────────────────────────────────────────────────
+
+model wego_customers {
+  id           String    @id @default(uuid())
+  customerCode String    @unique @map("customer_code")
+  displayName  String    @map("display_name")
+  nameHe       String?   @map("name_he")
+  nameAr       String?   @map("name_ar")
+  nameEn       String?   @map("name_en")
+  phone        String?
+  phone2       String?   @map("phone2")
+  email        String?
+  city         String?
+  country      String?
+  address      String?
+  customerType String?   @map("customer_type")
+  notes        String?
+  isActive     Boolean   @default(true) @map("is_active")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  contacts wego_customer_contacts[]
+  ledger   wego_customer_ledger[]
+  orders   wego_orders[]
+  payments wego_payments[]
+
+  @@index([customerCode])
+  @@index([displayName])
+  @@index([phone])
+  @@index([isActive, createdAt])
+  @@schema("demo")
+  @@map("wego_customers")
+}
+
+model wego_customer_contacts {
+  id         String   @id @default(uuid())
+  customerId String   @map("customer_id")
+  name       String
+  phone      String?
+  email      String?
+  roleTitle  String?  @map("role_title")
+  isPrimary  Boolean  @default(false) @map("is_primary")
+  notes      String?
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  customer wego_customers @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@schema("demo")
+  @@map("wego_customer_contacts")
+}
+
+enum WegoLedgerEntryType {
+  DEBIT
+  CREDIT
+
+  @@schema("demo")
+}
+
+model wego_customer_ledger {
+  id            String              @id @default(uuid())
+  customerId    String              @map("customer_id")
+  entryType     WegoLedgerEntryType @map("entry_type")
+  amountUsd     Decimal?            @map("amount_usd") @db.Decimal(19, 4)
+  amountIls     Decimal?            @map("amount_ils") @db.Decimal(19, 4)
+  currency      String              @default("USD")
+  referenceType String?             @map("reference_type")
+  referenceId   String?             @map("reference_id")
+  description   String?
+  entryDate     DateTime            @default(now()) @map("entry_date")
+  createdAt     DateTime            @default(now()) @map("created_at")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+
+  customer wego_customers @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@index([entryDate])
+  @@index([referenceType, referenceId])
+  @@schema("demo")
+  @@map("wego_customer_ledger")
+}
+
+// ─── Orders Module ──────────────────────────────────────────────────────────
+
+enum WegoOrderStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_FOR_EXECUTION
+  SENT
+  COMPLETED
+  CANCELLED
+
+  @@schema("demo")
+}
+
+model wego_orders {
+  id           String          @id @default(uuid())
+  orderNumber  String          @unique @map("order_number")
+  customerId   String?         @map("customer_id")
+  status       WegoOrderStatus @default(OPEN)
+  orderDate    DateTime?       @map("order_date")
+  weekCode     String?         @map("week_code")
+  sourceCountry String?        @map("source_country")
+  amountUsd    Decimal?        @map("amount_usd") @db.Decimal(19, 4)
+  totalUsd     Decimal?        @map("total_usd") @db.Decimal(19, 4)
+  amountIls    Decimal?        @map("amount_ils") @db.Decimal(19, 4)
+  totalIls     Decimal?        @map("total_ils") @db.Decimal(19, 4)
+  exchangeRate Decimal?        @map("exchange_rate") @db.Decimal(19, 6)
+  notes        String?
+  createdById  String?         @map("created_by_id")
+  createdAt    DateTime        @default(now()) @map("created_at")
+  updatedAt    DateTime        @updatedAt @map("updated_at")
+
+  customer            wego_customers?             @relation(fields: [customerId], references: [id])
+  createdBy           wego_users?                 @relation("wego_orders_created_by", fields: [createdById], references: [id])
+  items               wego_order_items[]
+  statusHistory       wego_order_status_history[]
+  paymentAllocations  wego_payment_allocations[]
+
+  @@index([orderNumber])
+  @@index([customerId])
+  @@index([status])
+  @@index([orderDate])
+  @@index([weekCode])
+  @@schema("demo")
+  @@map("wego_orders")
+}
+
+model wego_order_items {
+  id           String   @id @default(uuid())
+  orderId      String   @map("order_id")
+  productId    String?  @map("product_id")
+  description  String
+  quantity     Decimal  @default(1) @db.Decimal(19, 4)
+  unitPriceUsd Decimal? @map("unit_price_usd") @db.Decimal(19, 4)
+  totalUsd     Decimal? @map("total_usd") @db.Decimal(19, 4)
+  weightKg     Decimal? @map("weight_kg") @db.Decimal(19, 4)
+  notes        String?
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  order   wego_orders   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product wego_products? @relation(fields: [productId], references: [id])
+
+  @@index([orderId])
+  @@index([productId])
+  @@schema("demo")
+  @@map("wego_order_items")
+}
+
+model wego_order_status_history {
+  id          String           @id @default(uuid())
+  orderId     String           @map("order_id")
+  fromStatus  WegoOrderStatus? @map("from_status")
+  toStatus    WegoOrderStatus  @map("to_status")
+  changedById String?          @map("changed_by_id")
+  reason      String?
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  order     wego_orders @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  changedBy wego_users? @relation("wego_order_status_changed_by", fields: [changedById], references: [id])
+
+  @@index([orderId])
+  @@index([createdAt])
+  @@schema("demo")
+  @@map("wego_order_status_history")
+}
+
+// ─── Payments Module ────────────────────────────────────────────────────────
+
+enum WegoPaymentMethod {
+  CASH
+  BANK_TRANSFER
+  CHECK
+  CREDIT
+  WITH_GOODS
+  OTHER
+
+  @@schema("demo")
+}
+
+model wego_payments {
+  id            String             @id @default(uuid())
+  paymentNumber Int?               @map("payment_number")
+  paymentCode   String?            @unique @map("payment_code")
+  customerId    String?            @map("customer_id")
+  paymentDate   DateTime?          @map("payment_date")
+  currency      String             @default("ILS")
+  amountUsd     Decimal?           @map("amount_usd") @db.Decimal(19, 4)
+  amountIls     Decimal?           @map("amount_ils") @db.Decimal(19, 4)
+  exchangeRate  Decimal?           @map("exchange_rate") @db.Decimal(19, 6)
+  paymentMethod WegoPaymentMethod? @map("payment_method")
+  notes         String?
+  createdById   String?            @map("created_by_id")
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+
+  customer     wego_customers?            @relation(fields: [customerId], references: [id])
+  createdBy    wego_users?                @relation("wego_payments_created_by", fields: [createdById], references: [id])
+  allocations  wego_payment_allocations[]
+
+  @@index([paymentNumber])
+  @@index([customerId])
+  @@index([paymentDate])
+  @@schema("demo")
+  @@map("wego_payments")
+}
+
+model wego_payment_allocations {
+  id        String   @id @default(uuid())
+  paymentId String   @map("payment_id")
+  orderId   String   @map("order_id")
+  amountUsd Decimal? @map("amount_usd") @db.Decimal(19, 4)
+  amountIls Decimal? @map("amount_ils") @db.Decimal(19, 4)
+  notes     String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  payment wego_payments @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  order   wego_orders   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([paymentId])
+  @@index([orderId])
+  @@schema("demo")
+  @@map("wego_payment_allocations")
+}
+
+// ─── Supplier Module ────────────────────────────────────────────────────────
+
+model wego_suppliers {
+  id           String   @id @default(uuid())
+  supplierCode String   @unique @map("supplier_code")
+  name         String
+  contactName  String?  @map("contact_name")
+  phone        String?
+  email        String?
+  city         String?
+  country      String?
+  notes        String?
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  payments wego_supplier_payments[]
+  expenses wego_expenses[]
+
+  @@index([supplierCode])
+  @@index([name])
+  @@schema("demo")
+  @@map("wego_suppliers")
+}
+
+model wego_supplier_payments {
+  id            String             @id @default(uuid())
+  supplierId    String             @map("supplier_id")
+  paymentDate   DateTime           @map("payment_date")
+  amountUsd     Decimal?           @map("amount_usd") @db.Decimal(19, 4)
+  amountIls     Decimal?           @map("amount_ils") @db.Decimal(19, 4)
+  currency      String             @default("USD")
+  paymentMethod WegoPaymentMethod? @map("payment_method")
+  reference     String?
+  notes         String?
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+
+  supplier wego_suppliers @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  @@index([supplierId])
+  @@index([paymentDate])
+  @@schema("demo")
+  @@map("wego_supplier_payments")
+}
+
+// ─── Inventory Module ───────────────────────────────────────────────────────
+
+model wego_product_categories {
+  id        String   @id @default(uuid())
+  name      String
+  parentId  String?  @map("parent_id")
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  parent   wego_product_categories?  @relation("wego_product_category_tree", fields: [parentId], references: [id])
+  children wego_product_categories[] @relation("wego_product_category_tree")
+  products wego_products[]
+
+  @@index([parentId])
+  @@index([name])
+  @@schema("demo")
+  @@map("wego_product_categories")
+}
+
+model wego_products {
+  id              String   @id @default(uuid())
+  sku             String?  @unique
+  name            String
+  categoryId      String?  @map("category_id")
+  description     String?
+  unit            String   @default("unit")
+  defaultPriceUsd Decimal? @map("default_price_usd") @db.Decimal(19, 4)
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  category  wego_product_categories? @relation(fields: [categoryId], references: [id])
+  inventory wego_inventory[]
+  movements wego_inventory_movements[]
+  orderItems wego_order_items[]
+
+  @@index([categoryId])
+  @@index([name])
+  @@schema("demo")
+  @@map("wego_products")
+}
+
+model wego_inventory {
+  id             String    @id @default(uuid())
+  productId      String    @map("product_id")
+  location       String    @default("main")
+  quantityOnHand Decimal   @default(0) @map("quantity_on_hand") @db.Decimal(19, 4)
+  reorderLevel   Decimal?  @map("reorder_level") @db.Decimal(19, 4)
+  lastCountedAt  DateTime? @map("last_counted_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  product   wego_products              @relation(fields: [productId], references: [id], onDelete: Cascade)
+  movements wego_inventory_movements[]
+
+  @@unique([productId, location])
+  @@index([productId])
+  @@schema("demo")
+  @@map("wego_inventory")
+}
+
+enum WegoInventoryMovementType {
+  IN
+  OUT
+  ADJUST
+  TRANSFER
+
+  @@schema("demo")
+}
+
+model wego_inventory_movements {
+  id            String                    @id @default(uuid())
+  productId     String                    @map("product_id")
+  inventoryId   String?                   @map("inventory_id")
+  movementType  WegoInventoryMovementType @map("movement_type")
+  quantity      Decimal                   @db.Decimal(19, 4)
+  referenceType String?                   @map("reference_type")
+  referenceId   String?                   @map("reference_id")
+  notes         String?
+  createdAt     DateTime                  @default(now()) @map("created_at")
+  updatedAt     DateTime                  @updatedAt @map("updated_at")
+
+  product   wego_products   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  inventory wego_inventory? @relation(fields: [inventoryId], references: [id])
+
+  @@index([productId])
+  @@index([inventoryId])
+  @@index([movementType])
+  @@schema("demo")
+  @@map("wego_inventory_movements")
+}
+
+// ─── Finance Module ─────────────────────────────────────────────────────────
+
+model wego_expenses {
+  id          String   @id @default(uuid())
+  expenseDate DateTime @map("expense_date")
+  category    String
+  description String
+  amountUsd   Decimal? @map("amount_usd") @db.Decimal(19, 4)
+  amountIls   Decimal? @map("amount_ils") @db.Decimal(19, 4)
+  currency    String   @default("ILS")
+  paidById    String?  @map("paid_by_id")
+  supplierId  String?  @map("supplier_id")
+  notes       String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  paidBy   wego_users?     @relation("wego_expenses_paid_by", fields: [paidById], references: [id])
+  supplier wego_suppliers? @relation(fields: [supplierId], references: [id])
+
+  @@index([expenseDate])
+  @@index([category])
+  @@index([supplierId])
+  @@schema("demo")
+  @@map("wego_expenses")
+}
+
+enum WegoFinancialTransactionType {
+  INCOME
+  EXPENSE
+  TRANSFER
+  ADJUSTMENT
+
+  @@schema("demo")
+}
+
+model wego_financial_transactions {
+  id              String                       @id @default(uuid())
+  transactionType WegoFinancialTransactionType @map("transaction_type")
+  transactionDate DateTime                     @map("transaction_date")
+  amountUsd       Decimal?                     @map("amount_usd") @db.Decimal(19, 4)
+  amountIls       Decimal?                     @map("amount_ils") @db.Decimal(19, 4)
+  currency        String                       @default("ILS")
+  referenceType   String?                      @map("reference_type")
+  referenceId     String?                      @map("reference_id")
+  description     String?
+  createdById     String?                      @map("created_by_id")
+  createdAt       DateTime                     @default(now()) @map("created_at")
+  updatedAt       DateTime                     @updatedAt @map("updated_at")
+
+  createdBy wego_users? @relation("wego_financial_transactions_created_by", fields: [createdById], references: [id])
+
+  @@index([transactionDate])
+  @@index([transactionType])
+  @@index([referenceType, referenceId])
+  @@schema("demo")
+  @@map("wego_financial_transactions")
+}
+
+// ─── Tasks Module ───────────────────────────────────────────────────────────
+
+enum WegoTaskStatus {
+  OPEN
+  IN_PROGRESS
+  DONE
+  CANCELLED
+
+  @@schema("demo")
+}
+
+enum WegoTaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+
+  @@schema("demo")
+}
+
+model wego_tasks {
+  id           String           @id @default(uuid())
+  title        String
+  description  String?
+  status       WegoTaskStatus   @default(OPEN)
+  priority     WegoTaskPriority @default(MEDIUM)
+  assignedToId String?          @map("assigned_to_id")
+  dueDate      DateTime?        @map("due_date")
+  completedAt  DateTime?        @map("completed_at")
+  createdById  String?          @map("created_by_id")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  assignedTo wego_users? @relation("wego_tasks_assigned_to", fields: [assignedToId], references: [id])
+  createdBy  wego_users? @relation("wego_tasks_created_by", fields: [createdById], references: [id])
+
+  @@index([status])
+  @@index([assignedToId])
+  @@index([dueDate])
+  @@schema("demo")
+  @@map("wego_tasks")
+}
+
+model wego_notifications {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  kind      String
+  title     String
+  body      String?
+  payload   Json?
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  user wego_users @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+  @@schema("demo")
+  @@map("wego_notifications")
+}
+
+// ─── Reports (future growth) ────────────────────────────────────────────────
+
+model wego_reports {
+  id            String    @id @default(uuid())
+  reportKey     String    @map("report_key")
+  title         String
+  parameters    Json?
+  generatedAt   DateTime? @map("generated_at")
+  generatedById String?   @map("generated_by_id")
+  fileUrl       String?   @map("file_url")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  generatedBy wego_users? @relation("wego_reports_generated_by", fields: [generatedById], references: [id])
+
+  @@index([reportKey])
+  @@index([generatedAt])
+  @@schema("demo")
+  @@map("wego_reports")
+}

@@ -16,17 +16,16 @@ export type CustomerLedgerExportMeta = {
 };
 
 export type LedgerExportTableRow = {
+  document: string;
   dateYmd: string;
   typeLabel: string;
-  statusLabel: string;
-  amountUsd: string;
-  paid: string;
+  chargeUsd: string;
+  paymentUsd: string;
   balance: string;
-  document: string;
 };
 
 /** pdfmake columns are LTR: מסמך (left) … תאריך (right) — matches on-screen RTL table. */
-const LEDGER_PDF_TABLE_HEADERS = ["מסמך", "יתרה", "שולם", "סכום", "סטטוס", "סוג", "תאריך"] as const;
+const LEDGER_PDF_TABLE_HEADERS = ["מסמך", "יתרה", "תשלום", "חיוב", "סוג", "תאריך"] as const;
 
 /** pdfmake runtime supports direction; @types/pdfmake omits it on ContentText */
 function pdfContent<T extends object>(node: T): Content {
@@ -54,26 +53,14 @@ function fmtUsd(s: string): string {
   return formatUsdDisplay(parseMoneyStringOrZero(s));
 }
 
-function ledgerTypeLabel(type: CustomerLedgerRow["type"]): string {
-  if (type === "CHARGE") return "חיוב";
-  if (type === "CREDIT_STORED") return "יתרת זכות";
-  if (type === "CREDIT_APPLIED") return "קיזוז זכות";
-  return "תשלום";
+function formatChargeCell(row: CustomerLedgerRow): string {
+  const n = parseMoneyStringOrZero(row.chargeUsd);
+  return n > 0 ? fmtUsd(row.chargeUsd) : "—";
 }
 
-function ledgerStatusLabel(balanceUsd: string): string {
-  const bal = parseBalanceAmountString(balanceUsd);
-  return formatCustomerBalanceDisplay(bal, "USD").label;
-}
-
-function formatLedgerPaidCell(row: CustomerLedgerRow): string {
-  if (row.type === "CHARGE" || row.type === "CREDIT_APPLIED") {
-    return fmtUsd(row.paidUsd);
-  }
-  const parts: string[] = [];
-  if (Number(row.paidUsd) > 0) parts.push(fmtUsd(row.paidUsd));
-  if (row.paidIls && Number(row.paidIls) > 0) parts.push(`₪${row.paidIls}`);
-  return parts.length > 0 ? parts.join(" · ") : "—";
+function formatPaymentCell(row: CustomerLedgerRow): string {
+  const n = parseMoneyStringOrZero(row.paymentUsd);
+  return n > 0 ? fmtUsd(row.paymentUsd) : "—";
 }
 
 function formatLedgerBalanceCell(balanceUsd: string): string {
@@ -83,13 +70,12 @@ function formatLedgerBalanceCell(balanceUsd: string): string {
 
 export function buildLedgerExportTableRows(ledger: CustomerLedgerPayload): LedgerExportTableRow[] {
   return ledger.rows.map((r) => ({
-    dateYmd: r.dateYmd,
-    typeLabel: ledgerTypeLabel(r.type),
-    statusLabel: ledgerStatusLabel(r.balanceUsd),
-    amountUsd: fmtUsd(r.amountUsd),
-    paid: formatLedgerPaidCell(r),
-    balance: formatLedgerBalanceCell(r.balanceUsd),
     document: r.document,
+    dateYmd: r.dateYmd,
+    typeLabel: r.typeLabel,
+    chargeUsd: formatChargeCell(r),
+    paymentUsd: formatPaymentCell(r),
+    balance: formatLedgerBalanceCell(r.balanceUsd),
   }));
 }
 
@@ -164,9 +150,8 @@ function ledgerRowToPdfCells(r: LedgerExportTableRow, zebra: boolean): LedgerTab
   return [
     { ...ledgerPdfCell(r.document), fillColor },
     { ...ledgerPdfCell(r.balance), fillColor },
-    { ...ledgerPdfCell(r.paid), fillColor },
-    { ...ledgerPdfCell(r.amountUsd, { ltr: true }), fillColor },
-    { ...ledgerPdfCell(r.statusLabel), fillColor },
+    { ...ledgerPdfCell(r.paymentUsd, { ltr: true }), fillColor },
+    { ...ledgerPdfCell(r.chargeUsd, { ltr: true }), fillColor },
     { ...ledgerPdfCell(r.typeLabel), fillColor },
     { ...ledgerPdfCell(r.dateYmd, { ltr: true }), fillColor },
   ];
@@ -238,7 +223,7 @@ export async function exportCustomerLedgerPdf(
             fill: "#ecfdf5",
             text: "#059669",
           }),
-          ledgerSummaryBox('סה"כ חוב', fmtUsd(ledger.totalChargesUsd), {
+          ledgerSummaryBox('סה"כ חיובים', fmtUsd(ledger.totalChargesUsd), {
             fill: "#fef2f2",
             text: "#b91c1c",
           }),
@@ -249,7 +234,7 @@ export async function exportCustomerLedgerPdf(
       {
         table: {
           headerRows: 1,
-          widths: ["*", "*", "*", "*", "*", "*", "*"],
+          widths: ["*", "*", "*", "*", "*", "*"],
           body: tableBody,
         },
         layout: {
@@ -341,19 +326,18 @@ export async function exportCustomerLedgerExcel(
     ["טווח תאריכים", formatDateRangeLabel(meta.fromYmd, meta.toYmd)],
     ["שבוע AH", resolveAhWeekLabel(meta.fromYmd, meta.toYmd)],
     [],
-    ['סה"כ חוב', fmtUsd(ledger.totalChargesUsd)],
+    ['סה"כ חיובים', fmtUsd(ledger.totalChargesUsd)],
     ['סה"כ תשלומים', fmtUsd(ledger.totalPaymentsUsd)],
     ["יתרה סופית", balView.primaryText],
     [],
-    ["תאריך", "סוג", "סטטוס", "סכום", "שולם", "יתרה", "מסמך"],
+    ["מסמך", "תאריך", "סוג", "חיוב", "תשלום", "יתרה"],
     ...tableRows.map((r) => [
+      r.document,
       r.dateYmd,
       r.typeLabel,
-      r.statusLabel,
-      r.amountUsd,
-      r.paid,
+      r.chargeUsd,
+      r.paymentUsd,
       r.balance,
-      r.document,
     ]),
   ];
 
@@ -382,20 +366,19 @@ export async function exportCustomerLedgerExcel(
     font: { bold: true, sz: 11, color: { rgb: balView.kind === "debt" ? "B91C1C" : "047857" } },
   });
 
-  for (let c = 0; c < 7; c++) setCellStyle(headRow, c, tableHeadStyle);
+  for (let c = 0; c < 6; c++) setCellStyle(headRow, c, tableHeadStyle);
   for (let i = 0; i < tableRows.length; i++) {
     const style = i % 2 === 1 ? zebraStyle : tableCellStyle;
-    for (let c = 0; c < 7; c++) setCellStyle(dataStart + i, c, style);
+    for (let c = 0; c < 6; c++) setCellStyle(dataStart + i, c, style);
   }
 
   ws["!cols"] = [
+    { wch: 28 },
     { wch: 12 },
     { wch: 14 },
-    { wch: 14 },
+    { wch: 12 },
     { wch: 12 },
     { wch: 18 },
-    { wch: 22 },
-    { wch: 28 },
   ];
 
   const wb = XLSX.utils.book_new();

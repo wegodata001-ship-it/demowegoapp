@@ -1,9 +1,9 @@
 {
-  "name": "wegoapp",
+  "name": "demowegoapp",
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "postinstall": "prisma generate",
+    "postinstall": "prisma generate && prisma generate --schema=prisma/demo/schema.prisma",
     "dev": "next dev",
     "dev:clean": "node -e \"try{require('node:fs').rmSync('.next',{recursive:true,force:true})}catch(e){}\" && next dev",
     "build": "next build",
@@ -15,13 +15,19 @@
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",
-    "db:seed": "tsx prisma/seed.ts",
+    "db:seed": "tsx prisma/seed-demo.ts",
+    "db:seed:prod-dev": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
+    "db:demo:generate": "node scripts/demo-db.mjs generate",
+    "db:demo:push": "node scripts/demo-db.mjs push",
+    "db:demo:migrate": "node scripts/demo-db.mjs migrate",
+    "db:demo:seed": "tsx prisma/demo/seed.ts",
+    "db:demo:studio": "node scripts/demo-db.mjs studio",
     "brand:icons": "node scripts/generate-brand-icons.mjs",
     "embed-pdf-fonts": "node scripts/embed-pdf-fonts.mjs"
   },
   "prisma": {
-    "seed": "tsx prisma/seed.ts"
+    "seed": "tsx prisma/seed-demo.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PaymentMethod } from "@prisma/client";
@@ -42,7 +43,11 @@ type Props = {
   /** נשמרים ב־props לתאימות עם page.tsx, אך לא מוצגים ב־UI אחרי הניקוי */
   amountMin: string;
   amountMax: string;
+  /** הזמנה חדשה, רענון — אותה שורה כמו חיפוש/חפש */
+  leadingActions?: ReactNode;
 };
+
+export type OrdersListToolbarProps = Props;
 
 const ORDERS_KEYS = [
   "ordersWeek",
@@ -88,6 +93,7 @@ export function OrdersListToolbar({
   paymentLocationOptions,
   amountMin,
   amountMax,
+  leadingActions,
 }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -381,6 +387,7 @@ export function OrdersListToolbar({
         </label>
 
         <div className="adm-orders-filter-actions">
+          {leadingActions}
           <button
             type="button"
             className="adm-orders-btn adm-orders-btn--apply"

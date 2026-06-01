@@ -5,16 +5,22 @@ import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   createClientAction,
-  suggestNextCustomerCodeAction,
-  getCustomerLedgerAction,
   listClientsLedgerAction,
+  suggestNextCustomerCodeAction,
+} from "@/app/admin/customers/ledger-actions";
+import type { ClientCreateResult, ClientLedgerPayload } from "@/app/admin/customers/ledger-types";
+import {
+  getCustomerLedgerAction,
   updateCustomerCardDetailsAction,
-  type ClientCreateResult,
-  type ClientLedgerPayload,
   type CustomerCardSnapshot,
   type CustomerLedgerPayload,
   type CustomerLedgerRow,
 } from "@/app/admin/capture/actions";
+import {
+  dispatchCustomerCreated,
+  WEGO_CUSTOMER_CREATED_EVENT,
+  type CustomerCreatedDetail,
+} from "@/lib/customer-created-bus";
 import {
   fetchCustomerCardSnapshotClient,
   invalidateCustomerCardSnapshotClient,
@@ -110,6 +116,30 @@ export function CustomerCardWindowBody({
       cancelled = true;
     };
   }, [customerId, listQueryDebounced, listPage, listFrom, listTo, listSort]);
+
+  useEffect(() => {
+    if (customerId?.trim()) return;
+    const onCreated = (e: Event) => {
+      const client = (e as CustomEvent<CustomerCreatedDetail>).detail;
+      if (!client?.id) return;
+      setListPage(1);
+      setListLoading(true);
+      void listClientsLedgerAction({
+        query: listQueryDebounced,
+        page: 1,
+        pageSize: 8,
+        fromYmd: listFrom || undefined,
+        toYmd: listTo || undefined,
+        sort: listSort,
+      }).then((res) => {
+        setListPayload(res);
+        setListLoading(false);
+      });
+      void router.refresh();
+    };
+    window.addEventListener(WEGO_CUSTOMER_CREATED_EVENT, onCreated);
+    return () => window.removeEventListener(WEGO_CUSTOMER_CREATED_EVENT, onCreated);
+  }, [customerId, listQueryDebounced, listFrom, listTo, listSort, router]);
 
   const pagedClients = listPayload?.rows ?? [];
   const filteredTotalPages = listPayload?.totalPages ?? 1;
@@ -325,18 +355,18 @@ export function CustomerCardWindowBody({
   }
 
   async function onLedgerTableRowActivate(r: CustomerLedgerRow) {
-    if (r.type === "PAYMENT" && customerId?.trim()) {
-      router.push(`/admin/payments?invoiceId=${encodeURIComponent(r.id)}&customerId=${encodeURIComponent(customerId)}`);
+    if (r.kind === "OPENING_BALANCE") return;
+    if (r.paymentId) {
+      openWindow({ type: "paymentsUpdated", props: { paymentId: r.paymentId } });
       return;
     }
-    if (r.id.startsWith("o-")) {
-      const oid = r.id.slice(2);
-      const hint = await getOrderEditEntryHintAction(oid);
+    if (r.orderId) {
+      const hint = await getOrderEditEntryHintAction(r.orderId);
       if (hint.kind === "prelock") {
         setLedgerOrderLock(hint);
         return;
       }
-      openWindow({ type: "orderCapture", props: { mode: "edit", orderId: oid } });
+      openWindow({ type: "orderCapture", props: { mode: "edit", orderId: r.orderId } });
     }
   }
 
@@ -440,7 +470,7 @@ export function CustomerCardWindowBody({
           <div dir="ltr" className="summary-card-amount">
             {fmtUsd(ledger.totalChargesUsd)}
           </div>
-          <span>סה״כ חוב</span>
+          <span>סה״כ חיובים</span>
         </div>
         <div className="summary-card green">
           <div dir="ltr" className="summary-card-amount">
@@ -472,7 +502,7 @@ export function CustomerCardWindowBody({
               <CustomerBalanceView businessSigned={balanceNum} currency="USD" />
             </div>
           </button>
-          <span>{balanceSummaryView.label}</span>
+          <span>יתרה סופית</span>
         </div>
       </div>
     ) : null;
@@ -635,29 +665,30 @@ export function CustomerCardWindowBody({
               <table className="adm-cust-card-orders-table adm-ledger-table-saas">
                 <thead>
                   <tr>
+                    <th>מסמך</th>
                     <th>תאריך</th>
                     <th>סוג</th>
-                    <th>סטטוס</th>
-                    <th>סכום</th>
-                    <th>שולם</th>
+                    <th>חיוב</th>
+                    <th>תשלום</th>
                     <th>יתרה</th>
-                    <th>מסמך</th>
                   </tr>
                 </thead>
                 <tbody>
                   {ledgerLoading ? (
                     <tr>
-                      <td colSpan={7}>טוען…</td>
+                      <td colSpan={6}>טוען…</td>
                     </tr>
                   ) : !ledger || ledger.rows.length === 0 ? (
                     <tr>
-                      <td colSpan={7}>אין תנועות בטווח.</td>
+                      <td colSpan={6}>אין תנועות בטווח.</td>
                     </tr>
                   ) : (
                     ledger.rows.map((r) => {
-                      const clickable = r.type === "PAYMENT" || r.type === "CREDIT_STORED" || r.id.startsWith("o-");
+                      const clickable =
+                        r.kind !== "OPENING_BALANCE" && !!(r.orderId || r.paymentId);
                       const bal = rowBalanceNum(r.balanceUsd);
-                      const rowBalView = formatCustomerBalanceDisplay(bal, "USD");
+                      const chargeNum = parseMoneyStringOrZero(r.chargeUsd);
+                      const paymentNum = parseMoneyStringOrZero(r.paymentUsd);
                       return (
                         <tr
                           key={r.id}
@@ -673,43 +704,29 @@ export function CustomerCardWindowBody({
                             }
                           }}
                         >
+                          <td dir="ltr" className="adm-ledger-doc-cell">
+                            {clickable ? (
+                              <button
+                                type="button"
+                                className="adm-ledger-doc-link"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void onLedgerTableRowActivate(r);
+                                }}
+                              >
+                                {r.document}
+                              </button>
+                            ) : (
+                              r.document
+                            )}
+                          </td>
                           <td dir="ltr">{r.dateYmd}</td>
-                          <td>
-                            {r.type === "CHARGE"
-                              ? "חיוב"
-                              : r.type === "CREDIT_STORED"
-                                ? "יתרת זכות"
-                                : r.type === "CREDIT_APPLIED"
-                                  ? "קיזוז זכות"
-                                  : "תשלום"}
-                          </td>
-                          <td>
-                            {rowBalView.kind === "debt" ? (
-                              <span className="status-debt">{rowBalView.label}</span>
-                            ) : rowBalView.kind === "credit" ? (
-                              <span className="status-credit">{rowBalView.label}</span>
-                            ) : (
-                              <span className="status-even">{rowBalView.label}</span>
-                            )}
-                          </td>
-                          <td dir="ltr">{fmtUsd(r.amountUsd)}</td>
-                          <td dir="ltr">
-                            {r.type === "CHARGE" || r.type === "CREDIT_APPLIED" ? (
-                              fmtUsd(r.paidUsd)
-                            ) : (
-                              <span className="adm-ledger-paid-dual">
-                                {Number(r.paidUsd) > 0 ? <span>{fmtUsd(r.paidUsd)}</span> : null}
-                                {r.paidIls && Number(r.paidIls) > 0 ? (
-                                  <span className="adm-ledger-paid-ils">₪{r.paidIls}</span>
-                                ) : null}
-                                {Number(r.paidUsd) <= 0 && !(r.paidIls && Number(r.paidIls) > 0) ? "—" : null}
-                              </span>
-                            )}
-                          </td>
+                          <td>{r.typeLabel}</td>
+                          <td dir="ltr">{chargeNum > 0 ? fmtUsd(r.chargeUsd) : "—"}</td>
+                          <td dir="ltr">{paymentNum > 0 ? fmtUsd(r.paymentUsd) : "—"}</td>
                           <td dir="ltr">
                             <CustomerBalanceView businessSigned={bal} currency="USD" />
                           </td>
-                          <td dir="ltr">{r.document}</td>
                         </tr>
                       );
                     })
@@ -753,6 +770,7 @@ const EMPTY_NEW_CUSTOMER_FORM = {
 
 export function CreateCustomerWindowBody({ initialCustomerCode }: { initialCustomerCode?: string }) {
   const { closeTop, completeCustomerCreate } = useAdminWindows();
+  const router = useRouter();
   const nameArRef = useRef<HTMLInputElement>(null);
   const notesRef = useRef<HTMLTextAreaElement>(null);
   /** true אחרי שהמשתמש ערך את קוד הלקוח ידנית — לא לדרוס באוטומט */
@@ -834,12 +852,16 @@ export function CreateCustomerWindowBody({ initialCustomerCode }: { initialCusto
     const client = await performSave();
     if (!client) return;
     const appliedToOrder = completeCustomerCreate(client);
-    if (!appliedToOrder) setStandaloneDone(client);
+    if (!appliedToOrder) {
+      setStandaloneDone(client);
+      router.refresh();
+    }
   }
 
   async function onSaveAndNew() {
     const client = await performSave();
     if (!client) return;
+    dispatchCustomerCreated(client);
     setSaveSuccessMsg("לקוח נשמר בהצלחה");
     resetFormForNext();
     await loadSuggestedCode({ force: true });

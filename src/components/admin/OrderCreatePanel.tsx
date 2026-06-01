@@ -21,15 +21,14 @@ import {
   getOrderForWorkPanelAction,
   listCustomersForOrderQuickPickAction,
   type CaptureState,
-  type ClientCreateResult,
   type CustomerSearchRow,
   type OrderWorkPanelPayload,
 } from "@/app/admin/capture/actions";
+import type { ClientCreateResult } from "@/app/admin/customers/ledger-types";
 import type { CustomerExtrasPayload } from "@/app/api/customers/extras/route";
 import { createOrderEditRequestAction } from "@/app/admin/order-edit-requests/actions";
 import { useAdminWindows } from "@/components/admin/AdminWindowProvider";
 import type { AdminToastFn } from "@/components/admin/AdminNavShell";
-import { useAdminLoading } from "@/components/admin/AdminLoadingProvider";
 import { useAdminGlobal } from "@/components/admin/AdminGlobalContext";
 import Card from "@/components/ui/Card";
 import { MoneyInput } from "@/components/ui/MoneyInput";
@@ -40,17 +39,47 @@ import { formatMoneyAmount, parseMoneyString } from "@/lib/money-format";
 import type { OrderCaptureWindowProps } from "@/lib/admin-windows";
 
 async function fetchIntakeLocationsApi(query: string): Promise<{ id: string; label: string }[]> {
-  const sp = new URLSearchParams();
   const q = query.trim();
+  if (!q) {
+    const cached = getIntakeLocationsClientCache();
+    if (cached) return cached;
+  }
+  const sp = new URLSearchParams();
   if (q) sp.set("q", q);
   sp.set("limit", q ? "120" : "500");
   const res = await fetch(`/api/intake-locations?${sp.toString()}`, { credentials: "include" });
   if (!res.ok) throw new Error("intake-locations");
   const rows = (await res.json()) as { id: string; name: string }[];
-  return rows.map((r) => ({ id: r.id, label: r.name }));
+  const mapped = rows.map((r) => ({ id: r.id, label: r.name }));
+  if (!q) setIntakeLocationsClientCache(mapped);
+  return mapped;
 }
+
+type IntakeLocationRow = { id: string; label: string };
+
+function sameIntakeLocationRows(a: IntakeLocationRow[], b: IntakeLocationRow[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i]!.id !== b[i]!.id || a[i]!.label !== b[i]!.label) return false;
+  }
+  return true;
+}
+
+function mergeIntakeLocationRows(cur: IntakeLocationRow[], hits: IntakeLocationRow[]): IntakeLocationRow[] {
+  const map = new Map(cur.map((p) => [p.id, p]));
+  for (const h of hits) map.set(h.id, h);
+  const next = [...map.values()].sort((a, b) => a.label.localeCompare(b.label, "he"));
+  return sameIntakeLocationRows(cur, next) ? cur : next;
+}
+
 import { ORDER_CAPTURE_PAYMENT_SPLIT_OPTIONS } from "@/lib/order-capture-payment-methods";
 import { orderCountryLabel, ORDER_COUNTRY_CODES, coerceOrderCountryForForm, type OrderCountryCode } from "@/lib/order-countries";
+import { buildCaptureFinancialSnapshot } from "@/lib/capture-form-snapshot";
+import {
+  getIntakeLocationsClientCache,
+  setIntakeLocationsClientCache,
+} from "@/lib/intake-locations-client-cache";
 import type { SerializedFinancial } from "@/lib/financial-settings";
 import { VAT_RATE, VAT_RATE_PERCENT, formatVatPercentLabel } from "@/lib/vat";
 import {
@@ -148,23 +177,78 @@ import {
   searchCustomersFastClient,
 } from "@/lib/customer-search-client";
 
-type OrderBootPayload = { countries: string[]; orderNumberPreview: string | null };
+type OrderBootPayload = { countries: string[] };
 
-async function fetchOrderBoot(weekCode: string): Promise<OrderBootPayload | null> {
-  const res = await fetch(`/api/orders/boot?weekCode=${encodeURIComponent(weekCode)}`, {
-    credentials: "include",
+type NextOrderNumberPayload = { weekCode: string; nextOrderNumber: string };
+
+/** placeholder מיידי — המשתמש יכול להמשיך להזין בלי להמתין ל-API */
+export function formatOrderNumberPlaceholder(weekCode: string): string {
+  const wc = weekCode.trim() || DEFAULT_WEEK_CODE;
+  const m = wc.match(/^AH-(\d{1,4})$/i);
+  if (m) return `AH-${m[1]}-XXXX`;
+  return `${wc}-XXXX`;
+}
+
+async function fetchOrderBootCountries(): Promise<OrderCountryCode[]> {
+  const res = await fetch("/api/orders/boot", { credentials: "include" });
+  if (!res.ok) return [];
+  const data = (await res.json()) as OrderBootPayload;
+  return Array.isArray(data.countries) ? (data.countries as OrderCountryCode[]) : [];
+}
+
+const nextNumberInflight = new Map<string, Promise<NextOrderNumberPayload | null>>();
+
+async function fetchNextOrderNumber(weekCode: string): Promise<NextOrderNumberPayload | null> {
+  const wc = weekCode.trim() || DEFAULT_WEEK_CODE;
+  const existing = nextNumberInflight.get(wc);
+  if (existing) return existing;
+
+  const promise = (async () => {
+    const res = await fetch(`/api/orders/next-number?weekCode=${encodeURIComponent(wc)}`, {
+      credentials: "include",
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as NextOrderNumberPayload;
+  })().finally(() => {
+    nextNumberInflight.delete(wc);
   });
-  if (!res.ok) return null;
-  return (await res.json()) as OrderBootPayload;
+
+  nextNumberInflight.set(wc, promise);
+  return promise;
+}
+
+function captureExtrasFromPanel(
+  financial: SerializedFinancial | null,
+  displayFinalRate: number,
+  cust: CustomerSearchRow,
+  enabledCountries: OrderCountryCode[],
+) {
+  return {
+    financialSnapshot: buildCaptureFinancialSnapshot(financial, displayFinalRate),
+    customerSnapshot: {
+      id: cust.id,
+      customerCode: cust.code,
+      displayName: cust.label,
+      customerType: cust.customerType,
+      nameAr: cust.nameAr ?? null,
+      nameEn: cust.nameEn ?? null,
+    },
+    enabledCountries: enabledCountries.length > 0 ? enabledCountries : undefined,
+  };
 }
 
 async function saveCaptureFast(payload: Record<string, unknown>): Promise<CaptureState> {
+  const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
   const res = await fetch("/api/orders/capture", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
     body: JSON.stringify(payload),
   });
+  const fetchMs = Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0);
+  if (process.env.NODE_ENV === "development" || fetchMs > 500) {
+    console.log("[capture.client]", { mode: payload.mode, status: res.status, fetchMs });
+  }
   const data = (await res.json().catch(() => null)) as CaptureState | null;
   return data ?? { ok: false, error: "שגיאה בשמירה" };
 }
@@ -202,7 +286,6 @@ export function OrderCreatePanel({
   onSaved,
 }: Props) {
   const { openWindow, openCreateCustomerForOrder } = useAdminWindows();
-  const { runWithLoading } = useAdminLoading();
   const { globalWeek, globalCountry } = useAdminGlobal();
   useOrderStatusCatalog();
   const idp = (s: string) => `${windowId}-${s}`;
@@ -306,7 +389,9 @@ export function OrderCreatePanel({
     setCommissionPercentStr(systemDefaultCommissionStr);
   }, [isEdit, systemDefaultCommissionStr]);
 
-  const [orderNumberPreview, setOrderNumberPreview] = useState("…");
+  const [orderNumberPreview, setOrderNumberPreview] = useState(() =>
+    formatOrderNumberPlaceholder(globalWeek || DEFAULT_WEEK_CODE),
+  );
 
   /** שלושת שדות החיפוש + שורה ראשית — קוד משותף */
   const [codeStr, setCodeStr] = useState("");
@@ -341,6 +426,8 @@ export function OrderCreatePanel({
   const [paymentPointBusy, setPaymentPointBusy] = useState(false);
   const [paymentPointErr, setPaymentPointErr] = useState<string | null>(null);
   const paymentPointSearchGenRef = useRef(0);
+  const paymentPointsRef = useRef(paymentPoints);
+  paymentPointsRef.current = paymentPoints;
   const [intakeActiveIdx, setIntakeActiveIdx] = useState(0);
   const [notes, setNotes] = useState("");
 
@@ -356,6 +443,12 @@ export function OrderCreatePanel({
   );
 
   useEffect(() => {
+    const cached = getIntakeLocationsClientCache();
+    if (cached?.length) {
+      setPaymentPoints(cached);
+      setPaymentPointHits(cached);
+      return;
+    }
     let cancelled = false;
     void fetchIntakeLocationsApi("")
       .then((rows) => {
@@ -365,7 +458,7 @@ export function OrderCreatePanel({
       })
       .catch(() => {
         if (cancelled) return;
-        setPaymentPointErr("טעינת מקומות קליטה נכשלה");
+        setPaymentPointErr("טעינת מקומות תשלום נכשלה");
       });
     return () => {
       cancelled = true;
@@ -382,65 +475,31 @@ export function OrderCreatePanel({
     );
   }, [orderCountries, isEdit, globalWeek]);
 
-  const refreshOrderNumberPreview = useCallback(async () => {
-    if (isEdit) return;
-    try {
-      const boot = await fetchOrderBoot(displayWeekCode);
-      setOrderNumberPreview(boot?.orderNumberPreview || "—");
-    } catch (error) {
-      console.error("order number preview failed", error);
-      setOrderNumberPreview("—");
-    }
-  }, [isEdit, displayWeekCode]);
+  // מדינות — פעם אחת בפתיחה (לא תלוי בלקוח / שבוע)
+  useEffect(() => {
+    let cancelled = false;
+    void fetchOrderBootCountries().then((countries) => {
+      if (cancelled || countries.length === 0) return;
+      setOrderCountries(countries);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  // Single bootstrap request: countries + order-number preview in one round-trip
-  // (replaces two server actions that each hit POST /admin and re-rendered the page).
+  // מספר הזמנה — placeholder מיידי, עדכון ברקע (לא קשור לבחירת לקוח)
   useEffect(() => {
     if (isEdit) return;
+    setOrderNumberPreview(formatOrderNumberPlaceholder(displayWeekCode));
     let cancelled = false;
-    void fetchOrderBoot(displayWeekCode).then((boot) => {
-      if (cancelled || !boot) return;
-      if (Array.isArray(boot.countries) && boot.countries.length > 0) {
-        setOrderCountries(boot.countries as OrderCountryCode[]);
-      }
-      if (boot.orderNumberPreview) {
-        setOrderNumberPreview(boot.orderNumberPreview);
-      }
+    void fetchNextOrderNumber(displayWeekCode).then((payload) => {
+      if (cancelled || !payload?.nextOrderNumber) return;
+      setOrderNumberPreview(payload.nextOrderNumber);
     });
     return () => {
       cancelled = true;
     };
   }, [isEdit, displayWeekCode]);
-
-  // Edit mode: still need countries (no order-number preview).
-  useEffect(() => {
-    if (!isEdit) return;
-    let cancelled = false;
-    void fetchOrderBoot("").then((boot) => {
-      if (cancelled || !boot) return;
-      if (Array.isArray(boot.countries) && boot.countries.length > 0) {
-        setOrderCountries(boot.countries as OrderCountryCode[]);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [isEdit]);
-
-  useEffect(() => {
-    if (target.mode !== "create") return;
-    setOrderNumberPreview("…");
-    // boot effect above will refresh it
-  }, [target.mode]);
-
-  useEffect(() => {
-    if (target.mode !== "create") return;
-    if (orderNumberPreview !== "—") return;
-    const t = window.setTimeout(() => {
-      void refreshOrderNumberPreview();
-    }, 350);
-    return () => window.clearTimeout(t);
-  }, [target.mode, orderNumberPreview, refreshOrderNumberPreview]);
 
   useEffect(() => {
     if (!isEdit) setLoadedSourceCountry("");
@@ -528,37 +587,39 @@ export function OrderCreatePanel({
     if (!paymentPointId) return;
     const match = paymentPoints.find((p) => p.id === paymentPointId);
     if (!match) return;
-    setPaymentPointQuery(match.label);
+    setPaymentPointQuery((prev) => (prev === match.label ? prev : match.label));
   }, [paymentPointId, paymentPoints]);
 
   useEffect(() => {
-    const q = paymentPointQuery;
+    const q = paymentPointQuery.trim();
+    if (!q) {
+      const pts = paymentPointsRef.current;
+      if (pts.length > 0) {
+        setPaymentPointHits((prev) => (sameIntakeLocationRows(prev, pts) ? prev : pts));
+      }
+      return;
+    }
     const gen = ++paymentPointSearchGenRef.current;
-    const delay = q.trim() ? 200 : 0;
     const t = window.setTimeout(() => {
       setPaymentPointBusy(true);
       void fetchIntakeLocationsApi(q)
         .then((rows) => {
           if (paymentPointSearchGenRef.current !== gen) return;
           setPaymentPointBusy(false);
-          setPaymentPointHits(rows);
+          setPaymentPointHits((prev) => (sameIntakeLocationRows(prev, rows) ? prev : rows));
         })
         .catch(() => {
           if (paymentPointSearchGenRef.current !== gen) return;
           setPaymentPointBusy(false);
-          setPaymentPointHits([]);
+          setPaymentPointHits((prev) => (prev.length === 0 ? prev : []));
         });
-    }, delay);
+    }, 200);
     return () => window.clearTimeout(t);
   }, [paymentPointQuery]);
 
   useEffect(() => {
     if (paymentPointHits.length === 0) return;
-    setPaymentPoints((cur) => {
-      const map = new Map(cur.map((p) => [p.id, p]));
-      for (const h of paymentPointHits) map.set(h.id, h);
-      return [...map.values()].sort((a, b) => a.label.localeCompare(b.label, "he"));
-    });
+    setPaymentPoints((cur) => mergeIntakeLocationRows(cur, paymentPointHits));
   }, [paymentPointHits]);
 
   useEffect(() => {
@@ -911,6 +972,9 @@ export function OrderCreatePanel({
     notes,
     nameArStr,
     nameEnStr,
+    financial,
+    orderCountries,
+    finalRate,
   });
   performSaveStateRef.current = {
     isSaving,
@@ -936,6 +1000,9 @@ export function OrderCreatePanel({
     notes,
     nameArStr,
     nameEnStr,
+    financial,
+    orderCountries,
+    finalRate,
   };
 
   const performSave = useCallback(
@@ -981,7 +1048,7 @@ export function OrderCreatePanel({
       const intakeDraft =
         !s.paymentPointId.trim() && s.paymentPointQuery.trim() ? s.paymentPointQuery.trim() : "";
       if (intakeDraft && intakeDraft.length < 2) {
-        setErr("מקום קליטה: יש לבחור מהרשימה או להזין לפחות שני תווים");
+        setErr("מקום תשלום: יש לבחור מהרשימה או להזין לפחות שני תווים");
         return;
       }
 
@@ -1000,13 +1067,14 @@ export function OrderCreatePanel({
         setIsSaving(true);
         setErr(null);
 
-        if (s.isEdit) {
-          const feeStr = s.commissionUsdEffective.toFixed(2);
-          const res = await runWithLoading(
-            () =>
-              saveCaptureFast({
-                mode: "update",
+        const extras = captureExtrasFromPanel(s.financial, s.finalRate, cust, s.orderCountries);
+
+        const savePayload = (feeStr: string) =>
+          s.isEdit
+            ? {
+                mode: "update" as const,
                 orderId: s.editOrderId,
+                ...extras,
                 orderExecutionDateYmd: s.orderExecutionDateYmd,
                 intakeDateYmd: s.intakeDateYmd,
                 intakeTimeHm: s.intakeTimeHm,
@@ -1024,17 +1092,10 @@ export function OrderCreatePanel({
                 sourceCountry: countryForSave,
                 draftNameAr: s.nameArStr.trim() || null,
                 draftNameEn: s.nameEnStr.trim() || null,
-              }),
-            { message: "שומר נתונים...", mode: "bar" },
-          );
-          if (!res.ok) throw new Error(res.error);
-          onToast("ההזמנה עודכנה בהצלחה!");
-        } else {
-          const feeStr = s.commissionUsdCalc.toFixed(2);
-          const res = await runWithLoading(
-            () =>
-              saveCaptureFast({
-                mode: "create",
+              }
+            : {
+                mode: "create" as const,
+                ...extras,
                 orderExecutionDateYmd: s.orderExecutionDateYmd,
                 intakeDateYmd: s.intakeDateYmd,
                 intakeTimeHm: s.intakeTimeHm,
@@ -1053,20 +1114,41 @@ export function OrderCreatePanel({
                 sourceCountry: countryForSave,
                 draftNameAr: s.nameArStr.trim() || null,
                 draftNameEn: s.nameEnStr.trim() || null,
-              }),
-            { message: "שומר נתונים...", mode: "bar" },
-          );
-          if (!res.ok) throw new Error(res.error);
-          onToast("הזמנה נוצרה בהצלחה!");
-        }
+              };
 
-        onSaved?.();
-        if (keepOpen && !s.isEdit) {
-          resetFormForNew();
-          void refreshOrderNumberPreview();
+        if (s.isEdit) {
+          const feeStr = s.commissionUsdEffective.toFixed(2);
+          const res = await saveCaptureFast(savePayload(feeStr));
+          if (!res.ok) throw new Error(res.error);
+          setIsSaving(false);
+          onToast("ההזמנה עודכנה בהצלחה!");
+          if (keepOpen) {
+            /* stay open */
+          } else {
+            onClose();
+          }
+          queueMicrotask(() => {
+            onSaved?.();
+          });
         } else {
-          onClose();
+          const feeStr = s.commissionUsdCalc.toFixed(2);
+          const res = await saveCaptureFast(savePayload(feeStr));
+          if (!res.ok) throw new Error(res.error);
+          setIsSaving(false);
+          onToast("הזמנה נשמרה בהצלחה");
+          if (res.nextOrderNumberPreview) {
+            setOrderNumberPreview(res.nextOrderNumberPreview);
+          }
+          if (keepOpen) {
+            resetFormForNew();
+          } else {
+            onClose();
+          }
+          queueMicrotask(() => {
+            onSaved?.();
+          });
         }
+        return;
       } catch (err) {
         const msg = err instanceof Error ? err.message : "שגיאה בשמירה";
         setErr(msg);
@@ -1075,7 +1157,7 @@ export function OrderCreatePanel({
         setIsSaving(false);
       }
     },
-    [pickCustomer, runWithLoading, onToast, onSaved, onClose, resetFormForNew, refreshOrderNumberPreview],
+    [pickCustomer, onToast, onSaved, onClose, resetFormForNew],
   );
 
   const onSubmit = useCallback(
@@ -1855,7 +1937,7 @@ export function OrderCreatePanel({
                   />
                 </div>
                 <div className="adm-oc-legacy-side-field">
-                  <label htmlFor={idp("pay-pt")}>מקום קליטת הזמנה</label>
+                  <label htmlFor={idp("pay-pt")}>מקום תשלום</label>
                   <div
                     className="adm-oc-intake-combobox"
                     dir="rtl"
@@ -1871,7 +1953,7 @@ export function OrderCreatePanel({
                       className="adm-oc-legacy-side-sel adm-oc-intake-combobox-input"
                       disabled={fieldDisabled}
                       value={paymentPointQuery}
-                      placeholder="בחרו או הקלידו מקום קליטה…"
+                      placeholder="בחרו או הקלידו מקום תשלום..."
                       autoComplete="off"
                       onFocus={() => {
                         closeCustomerDropdown();
@@ -1890,7 +1972,7 @@ export function OrderCreatePanel({
                         id={`${idp("pay-pt")}-listbox`}
                         className="adm-oc-intake-dd"
                         role="listbox"
-                        aria-label="מקומות קליטה"
+                        aria-label="מקומות תשלום"
                       >
                         {paymentPointBusy ? (
                           <li className="adm-oc-intake-dd-item adm-oc-intake-dd-item--static">טוען…</li>

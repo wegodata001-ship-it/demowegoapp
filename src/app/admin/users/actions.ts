@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { UserRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { canManageEmployees, invalidateAuthUserCache, requireAuth, setAdminSession } from "@/lib/admin-auth";
+import { demoPasswordChangeBlocked } from "@/lib/demo-mode";
 import { managedPermissionIdMap } from "@/lib/permissions";
 
 export type FormState = { error: string | null };
@@ -103,6 +104,9 @@ export async function updateUserAction(userId: string, _prev: FormState, formDat
 
   const existing = await prisma.user.findUnique({ where: { id: userId } });
   if (!existing) return { error: "משתמש לא נמצא" };
+
+  const passwordBlock = demoPasswordChangeBlocked(existing.email);
+  if (passwordBlock && password.length > 0) return { error: passwordBlock };
 
   let passwordHash: string | undefined;
   if (password.length > 0) {

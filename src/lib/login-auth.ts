@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { setAdminSession } from "@/lib/admin-auth";
 import { perfError } from "@/lib/perf-log";
+import { isDemoMode } from "@/lib/demo-mode";
 import {
   loginTraceMark,
   loginTraceTimed,
@@ -49,7 +50,9 @@ export async function attemptLogin(
 
     const runValidate = async () => {
       const user = await prisma.user.findFirst({
-        where: { username: u },
+        where: isDemoMode()
+          ? { OR: [{ username: u }, { email: u }] }
+          : { username: u },
         select: loginUserSelect,
       });
       if (!user || !user.isActive) return { ok: false as const, error: LOGIN_FAIL_MSG };

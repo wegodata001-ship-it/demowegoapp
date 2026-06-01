@@ -2,7 +2,9 @@ import { redirect } from "next/navigation";
 import { WegoWMarkSvg } from "@/components/brand/WegoWMarkSvg";
 import { hasValidAdminSession } from "@/lib/session";
 import { withPerfTimer } from "@/lib/perf-log";
+import { isDemoMode } from "@/lib/demo-mode";
 import { LoginForm } from "./LoginForm";
+import { DemoEnvironmentBadge } from "@/components/admin/DemoEnvironmentBadge";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +29,11 @@ export default async function AdminLoginPage({
               <WegoWMarkSvg size={72} />
             </div>
             <h1>וויגו פרו — מערכת לוגיסטיקה</h1>
+            {isDemoMode() ? (
+              <p className="al-demo-badge-wrap">
+                <DemoEnvironmentBadge />
+              </p>
+            ) : null}
           </header>
           <LoginForm nextPath={nextPath} />
         </div>

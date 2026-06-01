@@ -1,4 +1,5 @@
 import type { AdminWindowPayload } from "@/lib/admin-windows";
+import { isDemoMode } from "@/lib/demo-mode";
 
 export type NavIconId =
   | "home"
@@ -29,7 +30,8 @@ export type NavItemDef = {
   /** פותח חלון במקום ניווט (ללא שינוי route) */
   openWindow?: AdminWindowPayload;
   /** פותח מודאל הגדרות כספים (state מקומי, בלי query) */
-  openFinancialModal?: boolean;
+  /** רק בסביבת DEMO_MODE */
+  demoOnly?: boolean;
 };
 
 export type NavSectionDef = { title: string; items: NavItemDef[] };
@@ -99,11 +101,13 @@ export const SIDEBAR_SECTIONS: NavSectionDef[] = [
       { href: "/admin/reports", label: "דוחות", icon: "reports", anyOf: ["view_reports"] },
       { href: "/admin/activity", label: "יומן פעילות", icon: "activity", anyOf: ["manage_users"] },
       { href: "/admin/settings", label: "הגדרות", icon: "settings", anyOf: ["manage_settings"] },
+      { href: "/admin/system/reset-demo", label: "איפוס DEMO", icon: "settings", adminOnly: true, demoOnly: true },
     ],
   },
 ];
 
 export function navItemVisible(item: NavItemDef, isAdmin: boolean, permissionKeys: string[]): boolean {
+  if (item.demoOnly && !isDemoMode()) return false;
   if (item.adminOnly && !isAdmin) return false;
   if (isAdmin) return true;
   if (!item.anyOf?.length) return true;

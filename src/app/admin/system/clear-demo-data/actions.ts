@@ -12,12 +12,16 @@ import {
 } from "@/lib/clear-demo-data";
 import { requireAuth } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
+import { isDemoMode } from "@/lib/demo-mode";
 
 export type ClearDemoDataActionState =
   | { ok: true; deletedAt: string; deleted: ClearDemoDataCounts; plan: ClearDemoDataPlan }
   | { ok: false; error: string };
 
 export async function clearDemoDataAction(confirmation: string): Promise<ClearDemoDataActionState> {
+  if (isDemoMode()) {
+    return { ok: false, error: "בסביבת DEMO השתמשו ב'איפוס DEMO' (/admin/system/reset-demo)" };
+  }
   const me = await requireAuth();
   if (!canClearDemoData(me)) {
     return { ok: false, error: "אין הרשאה לפעולה זו (נדרש ADMIN" + (process.env.SUPER_ADMIN_EMAIL ? ` עם ${process.env.SUPER_ADMIN_EMAIL}` : "") + ")" };

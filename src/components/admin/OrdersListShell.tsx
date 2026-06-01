@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { OrdersListToolbar, type OrdersListToolbarProps } from "@/components/admin/OrdersListToolbar";
 import { useRouter } from "next/navigation";
 import { PaymentMethod } from "@prisma/client";
 import { OS } from "@/lib/order-status-slugs";
 import { useOrderStatusCatalog } from "@/components/admin/OrderStatusCatalogProvider";
 import { OrderStatusSelect } from "@/components/admin/OrderStatusSelect";
-import { ChevronDown, FileText, Plus, Sheet } from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
 import {
   updateOrderListPaymentLocationAction,
   updateOrderListPaymentMethodAction,
@@ -155,8 +156,7 @@ type Props = {
   canViewCustomerCard: boolean;
   dateRange: ParsedDateFilter;
   paymentLocationOptions: { id: string; label: string }[];
-  /** שורת פילטרים (שבוע, חיפוש וכו׳) — מתחת לשורת הפעולות + KPI */
-  filters?: ReactNode;
+  toolbarProps: OrdersListToolbarProps;
 };
 
 export function OrdersListShell({
@@ -169,7 +169,7 @@ export function OrdersListShell({
   canViewCustomerCard,
   dateRange,
   paymentLocationOptions,
-  filters,
+  toolbarProps,
 }: Props) {
   const router = useRouter();
   const { openWindow } = useAdminWindows();
@@ -519,9 +519,89 @@ export function OrdersListShell({
     [printOrdersPdfHtml],
   );
 
+  const filterLeadingActions = (
+    <>
+      {canCreateOrders ? (
+        <button
+          type="button"
+          className="adm-btn adm-btn--primary adm-btn--dense adm-orders-top-btn adm-orders-top-btn--new"
+          onClick={newOrder}
+        >
+          <Plus size={15} strokeWidth={2.2} aria-hidden />
+          הזמנה חדשה
+        </button>
+      ) : null}
+      <button
+        type="button"
+        className="adm-orders-btn adm-orders-btn--refresh"
+        onClick={() => router.refresh()}
+        title="רענון רשימה"
+      >
+        רענון
+      </button>
+    </>
+  );
+
+  const kpiExportActions = (
+    <div className="adm-orders-kpi-export-actions" role="group" aria-label="ייצוא רשימה">
+      <div className="adm-orders-pdf-wrap adm-orders-pdf-wrap--kpi" ref={pdfWrapRef}>
+        <button
+          type="button"
+          className="adm-export-btn adm-export-btn--pdf adm-export-btn--pdf-split adm-orders-kpi-export-btn"
+          onClick={() => setPdfMenuOpen((o) => !o)}
+          disabled={pdfLoading}
+          aria-expanded={pdfMenuOpen}
+          aria-haspopup="menu"
+          title="ייצוא PDF"
+          aria-label="ייצוא PDF"
+        >
+          <span className="adm-orders-kpi-export-btn__label">PDF</span>
+          <ChevronDown size={14} strokeWidth={2.2} className="adm-orders-pdf-chev" aria-hidden />
+        </button>
+        {pdfMenuOpen ? (
+          <ul className="adm-orders-pdf-menu" role="menu" dir="rtl">
+            <li role="none">
+              <button type="button" role="menuitem" className="adm-orders-pdf-menu__btn" onClick={() => void runPdfExport("regular")}>
+                PDF רגיל
+              </button>
+            </li>
+            <li role="none">
+              <button type="button" role="menuitem" className="adm-orders-pdf-menu__btn" onClick={() => void runPdfExport("by_place")}>
+                PDF לפי מקום
+              </button>
+            </li>
+            <li role="none">
+              <button type="button" role="menuitem" className="adm-orders-pdf-menu__btn" onClick={() => void runPdfExport("by_status")}>
+                PDF לפי סטטוס
+              </button>
+            </li>
+            <li role="none">
+              <button type="button" role="menuitem" className="adm-orders-pdf-menu__btn" onClick={() => void runPdfExport("by_week")}>
+                PDF לפי שבוע
+              </button>
+            </li>
+          </ul>
+        ) : null}
+      </div>
+      <button
+        type="button"
+        className="adm-export-btn adm-export-btn--excel adm-orders-kpi-export-btn"
+        onClick={exportToExcel}
+        title="ייצוא Excel"
+        aria-label="ייצוא Excel"
+      >
+        <span className="adm-orders-kpi-export-btn__label">EXCEL</span>
+      </button>
+    </div>
+  );
+
   return (
     <div className="adm-orders-work">
-      {filters ? <div className="adm-orders-filters-row">{filters}</div> : null}
+      <div className="adm-orders-filters-row">
+        <Suspense fallback={<div className="adm-orders-toolbar-skel" aria-hidden />}>
+          <OrdersListToolbar {...toolbarProps} leadingActions={filterLeadingActions} />
+        </Suspense>
+      </div>
 
       <div className="adm-orders-action-kpi-row" dir="rtl">
         <div className="adm-orders-status-kpi adm-orders-status-kpi--strip" aria-label="סיכומים לפי סטטוס — לחיצה מסננת את הטבלה">
@@ -552,64 +632,7 @@ export function OrdersListShell({
             );
           })}
         </div>
-
-        <div className="adm-orders-action-kpi-row__actions">
-          <button
-            type="button"
-            className="adm-export-btn adm-export-btn--excel adm-orders-top-btn"
-            onClick={exportToExcel}
-            title="ייצוא Excel לפי הסינון הנוכחי"
-            aria-label="ייצוא Excel"
-          >
-            <Sheet size={14} strokeWidth={2.2} aria-hidden />
-            EXCEL
-          </button>
-          <div className="adm-orders-pdf-wrap" ref={pdfWrapRef}>
-            <button
-              type="button"
-              className="adm-export-btn adm-export-btn--pdf adm-export-btn--pdf-split adm-orders-top-btn"
-              onClick={() => setPdfMenuOpen((o) => !o)}
-              disabled={pdfLoading}
-              aria-expanded={pdfMenuOpen}
-              aria-haspopup="menu"
-              title="ייצוא PDF"
-            >
-              <FileText size={14} strokeWidth={2.2} aria-hidden />
-              PDF
-              <ChevronDown size={14} strokeWidth={2.2} className="adm-orders-pdf-chev" aria-hidden />
-            </button>
-            {pdfMenuOpen ? (
-              <ul className="adm-orders-pdf-menu" role="menu" dir="rtl">
-                <li role="none">
-                  <button type="button" role="menuitem" className="adm-orders-pdf-menu__btn" onClick={() => void runPdfExport("regular")}>
-                    PDF רגיל
-                  </button>
-                </li>
-                <li role="none">
-                  <button type="button" role="menuitem" className="adm-orders-pdf-menu__btn" onClick={() => void runPdfExport("by_place")}>
-                    PDF לפי מקום
-                  </button>
-                </li>
-                <li role="none">
-                  <button type="button" role="menuitem" className="adm-orders-pdf-menu__btn" onClick={() => void runPdfExport("by_status")}>
-                    PDF לפי סטטוס
-                  </button>
-                </li>
-                <li role="none">
-                  <button type="button" role="menuitem" className="adm-orders-pdf-menu__btn" onClick={() => void runPdfExport("by_week")}>
-                    PDF לפי שבוע
-                  </button>
-                </li>
-              </ul>
-            ) : null}
-          </div>
-          {canCreateOrders ? (
-            <button type="button" className="adm-btn adm-btn--primary adm-btn--dense adm-orders-top-btn adm-orders-top-btn--new" onClick={newOrder}>
-              <Plus size={15} strokeWidth={2.2} aria-hidden />
-              הזמנה חדשה
-            </button>
-          ) : null}
-        </div>
+        {kpiExportActions}
       </div>
 
       {listErr ? (
